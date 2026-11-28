@@ -1,0 +1,72 @@
+# Self-audit: review this repository with the prebuilt GHCR Docker image.
+# Runner needs Docker only (no Rust/CMake/Python). Requires repo secret AI_REVIEW_API_KEY.
+name: AI Security Review
+
+on:
+  workflow_dispatch:
+    inputs:
+      files:
+        description: Optional space-separated files (blank = auto-diff vs HEAD~1 / PR base)
+        required: false
+        default: ""
+      runs_on:
+        description: 'Runner JSON array, e.g. ["ubuntu-latest"] or ["self-hosted","linux","ai-review"]'
+        required: false
+        default: '["ubuntu-latest"]'
+      docker_network:
+        description: Docker network mode (use host on self-hosted runners for LAN gateway)
+        required: false
+        default: ""
+      base_url:
+        description: OpenAI-compatible API base URL (blank = repo var AI_REVIEW_BASE_URL or DeepSeek HTTPS default)
+        required: false
+        default: ""
+      models:
+        description: Comma-separated model IDs
+        required: false
+        default: deepseek-chat
+  pull_request:
+    paths:
+      - "src/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "Dockerfile"
+      - ".github/workflows/ai-security-review.yml"
+      - ".github/workflows/review.yml"
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  review:
+    uses: ./.github/workflows/review.yml
+    with:
+      runs_on: ${{ inputs.runs_on || '["ubuntu-latest"]' }}
+      base_url: ${{ inputs.base_url || '' }}
+      models: ${{ inputs.models || 'deepseek-chat' }}
+      skills: auto
+      critic: true
+      allow_partial: true
+      docker_network: ${{ inputs.docker_network || '' }}
+      files: ${{ inputs.files || '' }}
+    secrets: inherit
+
+  triage:
+    needs: review
+    runs-on: ubuntu-latest
+    if: needs.review.outputs.has_actionable == 'true'
+    steps:
+      - name: Download review artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: ai-security-review
+          path: reports
+
+      - name: Show compact summary
+        run: |
+          echo "reviewed_commit=${{ needs.review.outputs.reviewed_commit }}"
+          echo "finding_count=${{ needs.review.outputs.finding_count }}"
+          echo "unique_finding_count=${{ needs.review.outputs.unique_finding_count }}"
+          echo "actionable_count=${{ needs.review.outputs.actionable_count }}"
+          cat reports/summary.json
