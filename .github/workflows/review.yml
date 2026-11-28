@@ -1,0 +1,297 @@
+# Reusable workflow: run AI Security Review via the prebuilt GHCR Docker image.
+# Requires ONLY Docker on the runner (no Rust, CMake, or Python needed).
+#
+# Caller example:
+#   jobs:
+#     security-review:
+#       uses: solutionforest/ai-security-review/.github/workflows/review.yml@main
+#       with:
+#         models: deepseek-flash,deepseek-v4-pro
+#         skills: auto
+#         critic: true
+#       secrets:
+#         AI_REVIEW_API_KEY: ${{ secrets.AI_REVIEW_API_KEY }}
+name: Reusable AI Security Review
+
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: Prebuilt Docker image (pin by SHA or tag)
+        type: string
+        default: ghcr.io/solutionforest/ai-security-review:latest
+      runs_on:
+        description: Runner labels as JSON array (e.g. '["ubuntu-latest"]' or '["self-hosted","linux","ai-review"]')
+        type: string
+        default: '["ubuntu-latest"]'
+      environment:
+        description: Optional GitHub Environment name holding secrets/vars
+        type: string
+        default: ""
+      base_url:
+        description: OpenAI-compatible API base URL
+        type: string
+        default: ""
+      models:
+        description: Comma-separated model IDs (empty = single default model)
+        type: string
+        default: deepseek-flash,deepseek-v4-pro
+      skills:
+        description: Comma-separated skill packs or 'auto'
+        type: string
+        default: auto
+      critic:
+        description: Run second-pass cross-model critic
+        type: boolean
+        default: true
+      critic_model:
+        description: Optional explicit model ID for critic pass
+        type: string
+        default: ""
+      allow_partial:
+        description: Keep surviving model results if one model fails in multi-model mode
+        type: boolean
+        default: true
+      request_shape:
+        description: auto | system_json | user_json | system_plain
+        type: string
+        default: auto
+      max_tokens:
+        description: Max completion tokens per model request
+        type: string
+        default: "16384"
+      timeout_secs:
+        description: Per-request HTTP timeout in seconds
+        type: string
+        default: "180"
+      base_ref:
+        description: Base commit SHA for --auto-diff (auto-detected on PRs or HEAD~1 if files is empty)
+        type: string
+        default: ""
+      files:
+        description: Optional space-separated explicit repo-relative file paths (overrides --auto-diff)
+        type: string
+        default: ""
+      artifact_name:
+        description: Uploaded artifact name containing review.json, summary.json, review.sarif, report.html
+        type: string
+        default: ai-security-review
+      retention_days:
+        description: Artifact retention days
+        type: number
+        default: 7
+      fail_on_actionable:
+        description: Exit non-zero if actionable_count > 0
+        type: boolean
+        default: false
+      docker_network:
+        description: Docker network mode (use 'host' on self-hosted runners talking to a LAN gateway)
+        type: string
+        default: ""
+    secrets:
+      AI_REVIEW_API_KEY:
+        description: "Bearer token for the model API (pass explicitly or via `secrets: inherit`)"
+        required: false
+      GHCR_TOKEN:
+        description: Optional token to pull private GHCR images (defaults to github.token)
+        required: false
+    outputs:
+      finding_count:
+        description: Raw finding count across models and skills
+        value: ${{ jobs.review.outputs.finding_count }}
+      unique_finding_count:
+        description: Deduplicated unique location count
+        value: ${{ jobs.review.outputs.unique_finding_count }}
+      actionable_count:
+        description: Distinct actionable finding count
+        value: ${{ jobs.review.outputs.actionable_count }}
+      has_actionable:
+        description: "'true' if actionable_count > 0"
+        value: ${{ jobs.review.outputs.has_actionable }}
+      reviewed_commit:
+        description: Exact Git commit SHA reviewed
+        value: ${{ jobs.review.outputs.reviewed_commit }}
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  review:
+    runs-on: ${{ fromJSON(inputs.runs_on) }}
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 30
+    outputs:
+      finding_count: ${{ steps.summary.outputs.finding_count }}
+      unique_finding_count: ${{ steps.summary.outputs.unique_finding_count }}
+      actionable_count: ${{ steps.summary.outputs.actionable_count }}
+      has_actionable: ${{ steps.summary.outputs.has_actionable }}
+      reviewed_commit: ${{ steps.summary.outputs.reviewed_commit }}
+    steps:
+      - name: Check out target repository
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Log in to GHCR (if token provided or image is on ghcr.io)
+        if: startsWith(inputs.image, 'ghcr.io/')
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN || github.token }}
+        run: |
+          if [ -n "$GHCR_TOKEN" ]; then
+            printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin || true
+          fi
+
+      - name: Pull prebuilt reviewer image
+        run: docker pull "${{ inputs.image }}"
+
+      - name: Run AI security review (Docker)
+        id: run_review
+        env:
+          AI_REVIEW_API_KEY: ${{ secrets.AI_REVIEW_API_KEY }}
+          AI_REVIEW_BASE_URL: ${{ inputs.base_url || vars.AI_REVIEW_BASE_URL }}
+          AI_REVIEW_MODELS: ${{ inputs.models }}
+          AI_REVIEW_SKILLS: ${{ inputs.skills }}
+          AI_REVIEW_CRITIC: ${{ inputs.critic && '1' || '0' }}
+          AI_REVIEW_CRITIC_MODEL: ${{ inputs.critic_model }}
+          AI_REVIEW_ALLOW_PARTIAL: ${{ inputs.allow_partial && '1' || '0' }}
+          AI_REVIEW_REQUEST_SHAPE: ${{ inputs.request_shape }}
+          AI_REVIEW_MAX_TOKENS: ${{ inputs.max_tokens }}
+          AI_REVIEW_TIMEOUT_SECS: ${{ inputs.timeout_secs }}
+          INPUT_IMAGE: ${{ inputs.image }}
+          INPUT_FILES: ${{ inputs.files }}
+          INPUT_BASE_REF: ${{ inputs.base_ref }}
+          INPUT_DOCKER_NETWORK: ${{ inputs.docker_network }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "${AI_REVIEW_API_KEY:-}" ]; then
+            echo "Missing AI_REVIEW_API_KEY secret (pass via secrets: inherit or secrets.AI_REVIEW_API_KEY)" >&2
+            exit 1
+          fi
+          OUT_DIR="${RUNNER_TEMP}/ai-review-out"
+          mkdir -p "$OUT_DIR"
+
+          COMMIT="$(git rev-parse HEAD)"
+          ARGS=()
+          if [ -n "$INPUT_FILES" ]; then
+            # shellcheck disable=SC2206
+            FILE_LIST=($INPUT_FILES)
+            ARGS=(/work "$COMMIT" "${FILE_LIST[@]}")
+          else
+            BASE="${INPUT_BASE_REF:-$PR_BASE_SHA}"
+            if [ -z "$BASE" ]; then
+              if ! BASE="$(git rev-parse --verify HEAD~1 2>/dev/null)"; then
+                echo "No base commit found for --auto-diff; pass inputs.files or inputs.base_ref" >&2
+                exit 1
+              fi
+            else
+              BASE="$(git rev-parse "$BASE")"
+            fi
+            ARGS=(/work "$COMMIT" --auto-diff "$BASE")
+          fi
+
+          DOCKER_ARGS=(
+            run --rm
+            --user "$(id -u):$(id -g)"
+            --volume "${GITHUB_WORKSPACE}:/work:ro"
+            --volume "${OUT_DIR}:/out:rw"
+            --env AI_REVIEW_API_KEY
+            --env AI_REVIEW_SKILLS
+            --env AI_REVIEW_CRITIC
+            --env AI_REVIEW_ALLOW_PARTIAL
+            --env AI_REVIEW_REQUEST_SHAPE
+            --env AI_REVIEW_MAX_TOKENS
+            --env AI_REVIEW_TIMEOUT_SECS
+            --env "AI_REVIEW_HTML_OUT=/out/report.html"
+          )
+          if [ -n "$AI_REVIEW_BASE_URL" ]; then DOCKER_ARGS+=(--env AI_REVIEW_BASE_URL); fi
+          if [ -n "$AI_REVIEW_MODELS" ]; then DOCKER_ARGS+=(--env AI_REVIEW_MODELS); fi
+          if [ -n "$AI_REVIEW_CRITIC_MODEL" ]; then DOCKER_ARGS+=(--env AI_REVIEW_CRITIC_MODEL); fi
+          if [ -n "$INPUT_DOCKER_NETWORK" ]; then DOCKER_ARGS+=(--network "$INPUT_DOCKER_NETWORK"); fi
+
+          echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
+          set +e
+          docker "${DOCKER_ARGS[@]}" "$INPUT_IMAGE" "${ARGS[@]}" > "${OUT_DIR}/review.json" 2> "${OUT_DIR}/review.stderr.log"
+          RC=$?
+          set -e
+          if [ "$RC" -ne 0 ]; then
+            if grep -q "found no reviewable source files" "${OUT_DIR}/review.stderr.log"; then
+              echo "skipped=true" >> "$GITHUB_OUTPUT"
+              echo "No reviewable source files changed in this diff; skipping review."
+              rm -f "${OUT_DIR}/review.json"
+            else
+              cat "${OUT_DIR}/review.stderr.log" >&2
+              exit "$RC"
+            fi
+          else
+            echo "skipped=false" >> "$GITHUB_OUTPUT"
+            if [ -s "${OUT_DIR}/review.stderr.log" ]; then
+              cat "${OUT_DIR}/review.stderr.log" >&2
+            fi
+          fi
+
+      - name: Build summary, SARIF, and HTML outputs (Docker)
+        id: summary
+        env:
+          INPUT_IMAGE: ${{ inputs.image }}
+          FAIL_ON_ACTIONABLE: ${{ inputs.fail_on_actionable }}
+          REVIEW_SKIPPED: ${{ steps.run_review.outputs.skipped }}
+          REVIEW_COMMIT: ${{ steps.run_review.outputs.commit }}
+        run: |
+          set -euo pipefail
+          if [ "$REVIEW_SKIPPED" = "true" ]; then
+            {
+              echo "finding_count=0"
+              echo "unique_finding_count=0"
+              echo "actionable_count=0"
+              echo "has_actionable=false"
+              echo "reviewed_commit=${REVIEW_COMMIT}"
+            } >> "$GITHUB_OUTPUT"
+            {
+              echo "## AI Security Review"
+              echo ""
+              echo "- Commit: \`${REVIEW_COMMIT}\`"
+              echo "- Result: skipped (no reviewable source files changed in diff)"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          OUT_DIR="${RUNNER_TEMP}/ai-review-out"
+          EXTRA=()
+          if [ "$FAIL_ON_ACTIONABLE" = "true" ]; then
+            EXTRA+=(--fail-on-actionable)
+          fi
+
+          # Ensure step summary / output files exist so Docker bind mounts work cleanly.
+          touch "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            --volume "${OUT_DIR}:/out:rw" \
+            --volume "${GITHUB_OUTPUT}:/gh/output:rw" \
+            --volume "${GITHUB_STEP_SUMMARY}:/gh/summary:rw" \
+            --env "GITHUB_OUTPUT=/gh/output" \
+            --env "GITHUB_STEP_SUMMARY=/gh/summary" \
+            "$INPUT_IMAGE" \
+            summary /out/review.json \
+            --out /out/summary.json \
+            --sarif /out/review.sarif \
+            --html /out/report.html \
+            --github-output \
+            --step-summary \
+            "${EXTRA[@]}"
+
+      - name: Upload report artifacts
+        if: always()
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: ${{ inputs.artifact_name }}
+          path: |
+            ${{ runner.temp }}/ai-review-out/review.json
+            ${{ runner.temp }}/ai-review-out/summary.json
+            ${{ runner.temp }}/ai-review-out/review.sarif
+            ${{ runner.temp }}/ai-review-out/report.html
+          if-no-files-found: warn
+          retention-days: ${{ inputs.retention_days }}

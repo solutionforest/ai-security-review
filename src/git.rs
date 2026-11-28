@@ -83,7 +83,14 @@ pub fn collect_auto_diff(
     }
     let diff = git_read(
         repo,
-        &["diff", "--name-only", "--diff-filter=ACMR", base, commit],
+        &[
+            "diff",
+            "--no-ext-diff",
+            "--name-only",
+            "--diff-filter=ACMR",
+            base,
+            commit,
+        ],
         256 * 1024,
     )?;
     let mut candidates: Vec<(i32, String)> = String::from_utf8(diff)
@@ -136,7 +143,15 @@ fn collect_changed_line_ranges(
     commit: &str,
     paths: &[String],
 ) -> Result<BTreeMap<String, Vec<LineRange>>, Box<dyn Error>> {
-    let mut args = vec!["diff", "-U0", "--no-color", base, commit, "--"];
+    let mut args = vec![
+        "diff",
+        "--no-ext-diff",
+        "-U0",
+        "--no-color",
+        base,
+        commit,
+        "--",
+    ];
     for path in paths {
         args.push(path.as_str());
     }
@@ -266,7 +281,15 @@ pub fn validate_path(path: &str) -> Result<(), Box<dyn Error>> {
 
 pub fn git_read(repo: &str, args: &[&str], limit: usize) -> Result<Vec<u8>, Box<dyn Error>> {
     let mut child = Command::new("git")
-        .args(["--no-replace-objects", "-C", repo])
+        .args([
+            "-c",
+            "safe.directory=*",
+            "-c",
+            "core.fsmonitor=false",
+            "--no-replace-objects",
+            "-C",
+            repo,
+        ])
         .args(args)
         .env("GIT_NO_LAZY_FETCH", "1")
         .env_remove(SECRET_VARS[0])

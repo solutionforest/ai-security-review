@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -28,7 +29,7 @@ jobs:
           python3 scripts/smoke-test.py target/debug/ai-security-review
 
   image:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && github.event_name != 'pull_request'
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -43,8 +44,12 @@ jobs:
         env:
           IMAGE: ghcr.io/solutionforest/ai-security-review
         run: |
-          docker build --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
-            --tag "$IMAGE:$GITHUB_SHA" .
+          docker build \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.description=Source-only advisory AI security review CLI" \
+            --tag "$IMAGE:$GITHUB_SHA" \
+            --tag "$IMAGE:latest" \
+            .
           python3 scripts/smoke-test.py --image "$IMAGE:$GITHUB_SHA"
       - name: Push the tested image to GHCR
         env:
@@ -53,3 +58,11 @@ jobs:
         run: |
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker push "$IMAGE:$GITHUB_SHA"
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            docker push "$IMAGE:latest"
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:$TAG"
+            docker push "$IMAGE:$TAG"
+          fi

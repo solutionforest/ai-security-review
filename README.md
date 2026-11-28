@@ -217,16 +217,34 @@ python3 scripts/smoke-test.py target/debug/ai-security-review
 See [SKILLS.md](SKILLS.md) for skill packs, auto detection, optional critic, and
 the cron skill-refresh script (`scripts/update-skills-cron.sh`).
 
-## GitHub-hosted CI and Docker images
+## GitHub-hosted CI and prebuilt Docker images
 
 GitHub Actions runs Rust checks and a synthetic end-to-end review on pull
-requests and pushes to `main`. The smoke test uses a local stub for the model
-API and needs no API key. After the tests pass on `main`, Actions builds and
-smoke-tests a Linux Docker image, then pushes it to
-`ghcr.io/solutionforest/ai-security-review:<commit-sha>`. Download access
-depends on the GHCR package visibility and permissions.
+requests and pushes to `main`. After the tests pass on `main` (or `v*` tags),
+Actions builds and smoke-tests a Linux Docker image and pushes it to GHCR:
 
-### Build and run the Rust reviewer
+- `ghcr.io/solutionforest/ai-security-review:latest` (latest tested `main`)
+- `ghcr.io/solutionforest/ai-security-review:<commit-sha>` (immutable pin)
+
+**Zero-setup Docker run on any local Git repo** (no Rust install needed):
+
+```sh
+mkdir -p .review-out
+docker run --rm --user "$(id -u):$(id -g)" \
+  -v "$PWD:/work:ro" -v "$PWD/.review-out:/out:rw" \
+  -e AI_REVIEW_API_KEY -e AI_REVIEW_BASE_URL \
+  -e AI_REVIEW_MODELS='deepseek-flash,deepseek-v4-pro' \
+  -e AI_REVIEW_SKILLS=auto -e AI_REVIEW_CRITIC=1 \
+  -e AI_REVIEW_HTML_OUT=/out/report.html \
+  ghcr.io/solutionforest/ai-security-review:latest \
+  /work "$(git rev-parse HEAD)" --auto-diff "$(git rev-parse HEAD~5)" > .review-out/review.json
+open .review-out/report.html
+```
+
+*(Note: on first publish, ensure the `ai-security-review` package in GitHub
+Packages is visible to your target repos or set to Public.)*
+
+### Build and run locally with Docker
 
 On Linux with Docker, build the image and run the Rust CLI inside it:
 
@@ -331,74 +349,47 @@ Report validation rejects findings whose category is marked `not_applicable`,
 requires `missing_fact` only for `needs_validation`, and accepts a complete JSON
 review even when the provider reports `finish_reason=length`.
 
-## 3. Add and run the manual workflow
+## 3. Add and run the workflow (zero-setup via prebuilt GHCR Docker image)
 
-Copy the example into `.github/workflows/ai-security-review.yml` in your
-private automation repo and merge it to that repo's default branch. This example assumes the default branch is
-`main` and the runner uses the labels from step 1. It builds the reviewer
-without the API key and then gives the key only to the fixture step. Keep the
-manual trigger for the initial pilot.
-[Manual workflow runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
+You do **not** need Rust, CMake, or Python on the runner — only **Docker**.
+Call the reusable workflow
+[`.github/workflows/review.yml`](.github/workflows/review.yml), which pulls the
+prebuilt `ghcr.io/solutionforest/ai-security-review:latest` image, runs
+`--auto-diff` (or explicit files), builds `summary.json` + `review.sarif` +
+`report.html`, sets job outputs, and uploads the artifact.
 
-A fuller copy with job outputs + a follow-up triage job lives at
-[`.github/workflows/ai-security-review.example.yml`](.github/workflows/ai-security-review.example.yml).
+Copy [`.github/workflows/ai-security-review.example.yml`](.github/workflows/ai-security-review.example.yml)
+into `.github/workflows/ai-security-review.yml` in any repo (for example HKAGE):
 
 ```yaml
 name: AI Security Review
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      files:
+        description: Optional space-separated files (blank = auto-diff)
+        required: false
+        default: ""
+  pull_request:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
   review:
-    if: github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, linux, ai-review]
-    environment: security-review
-    timeout-minutes: 40
-    outputs:
-      finding_count: ${{ steps.summary.outputs.finding_count }}
-      actionable_count: ${{ steps.summary.outputs.actionable_count }}
-      has_actionable: ${{ steps.summary.outputs.has_actionable }}
-      reviewed_commit: ${{ steps.summary.outputs.reviewed_commit }}
-    steps:
-      - name: Check out the reviewer
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          repository: solutionforest/ai-security-review
-          ref: main
-          persist-credentials: false
-      - name: Build the reviewer
-        run: cargo +1.100.0 build --locked --release --bin ai-security-review
-      - name: Review the synthetic fixture
-        env:
-          AI_REVIEW_API_KEY: ${{ secrets.AI_REVIEW_API_KEY }}
-          AI_REVIEW_BASE_URL: ${{ vars.AI_REVIEW_BASE_URL }}
-          AI_REVIEW_MODEL: ${{ vars.AI_REVIEW_MODEL }}
-          AI_REVIEW_MODELS: ${{ vars.AI_REVIEW_MODELS }}
-          AI_REVIEW_MAX_TOKENS: ${{ vars.AI_REVIEW_MAX_TOKENS }}
-        run: |
-          target/release/ai-security-review . "$(git rev-parse HEAD)" fixtures/policy.txt > review.json
-      - name: Build workflow summary, SARIF, and HTML
-        id: summary
-        run: |
-          target/release/ai-security-review summary review.json \
-            --out summary.json \
-            --sarif review.sarif \
-            --html report.html \
-            --github-output \
-            --step-summary
-      - name: Upload the report
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
-        with:
-          name: ai-security-review
-          path: |
-            review.json
-            summary.json
-            review.sarif
-            report.html
-          if-no-files-found: error
-          retention-days: 3
+    uses: solutionforest/ai-security-review/.github/workflows/review.yml@main
+    with:
+      # Use ["ubuntu-latest"] for HTTPS APIs, or your self-hosted runner for a LAN gateway:
+      runs_on: '["self-hosted", "linux", "ai-review"]'
+      environment: security-review
+      models: deepseek-flash,deepseek-v4-pro
+      skills: auto
+      critic: true
+      allow_partial: true
+      docker_network: host
+      files: ${{ inputs.files || '' }}
+    secrets: inherit
 
   triage:
     needs: review
@@ -413,6 +404,8 @@ jobs:
           echo "actionable=${{ needs.review.outputs.actionable_count }}"
           cat reports/summary.json
 ```
+
+Pin to an immutable image tag with `image: ghcr.io/solutionforest/ai-security-review:<commit-sha>` if required by change control.
 
 ### What later jobs get
 
