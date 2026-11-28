@@ -37,6 +37,14 @@ pub const CATALOG: &[SkillPack] = &[
         body: include_str!("skills/asvs.md"),
     },
     SkillPack {
+        id: "controls",
+        categories: &[
+            "CTL01", "CTL02", "CTL03", "CTL04", "CTL05", "CTL06", "CTL07", "CTL08", "CTL09",
+            "CTL10", "CTL11", "CTL12",
+        ],
+        body: include_str!("skills/controls.md"),
+    },
+    SkillPack {
         id: "llm",
         categories: &[
             "LLM01:2025",
@@ -59,18 +67,29 @@ pub const CATALOG: &[SkillPack] = &[
     },
     SkillPack {
         id: "laravel",
-        categories: &["LAR01", "LAR02", "LAR03", "LAR04", "LAR05", "LAR06"],
+        categories: &[
+            "LAR01", "LAR02", "LAR03", "LAR04", "LAR05", "LAR06", "LAR07", "LAR08",
+        ],
         body: include_str!("skills/laravel.md"),
     },
     SkillPack {
         id: "node",
-        categories: &["NODE01", "NODE02", "NODE03", "NODE04", "NODE05", "NODE06"],
+        categories: &[
+            "NODE01", "NODE02", "NODE03", "NODE04", "NODE05", "NODE06", "NODE07", "NODE08",
+        ],
         body: include_str!("skills/node.md"),
     },
     SkillPack {
         id: "python",
-        categories: &["PY01", "PY02", "PY03", "PY04", "PY05", "PY06"],
+        categories: &[
+            "PY01", "PY02", "PY03", "PY04", "PY05", "PY06", "PY07", "PY08",
+        ],
         body: include_str!("skills/python.md"),
+    },
+    SkillPack {
+        id: "graphql",
+        categories: &["GQL01", "GQL02", "GQL03", "GQL04", "GQL05", "GQL06"],
+        body: include_str!("skills/graphql.md"),
     },
 ];
 
@@ -145,8 +164,8 @@ pub fn resolve_skills(
         seen.insert("owasp".into());
         ids.push("owasp".into());
     }
-    if ids.len() > 6 {
-        ids.truncate(6);
+    if ids.len() > 7 {
+        ids.truncate(7);
     }
 
     let skills = ids

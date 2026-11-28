@@ -2,4 +2,7 @@
 /review.json
 /review-*.json
 /review*.err
+/summary.json
 /tmp-live-reports/
+/tmp-skills-update/
+/data/skills-upstream/

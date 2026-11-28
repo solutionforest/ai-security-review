@@ -34,5 +34,7 @@ company source outside tests and logs. For a live smoke run, use the
   private and distinguish a synthetic or mocked test from a live provider run.
 - Prefer `AI_REVIEW_MODELS` consensus for pilot comparisons. Keep single-model
   output shape stable for existing smoke tests and workflows.
+- Keep skill packs and the optional `AI_REVIEW_CRITIC` pass source-only and
+  defensive. Do not add live probing, exploit reproduction, or tool-calling.
 - Before changing GitHub Action examples, keep `scripts/smoke-test.py` and
   `scripts/local-live-test.py` green on a trusted checkout.

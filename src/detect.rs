@@ -29,6 +29,9 @@ pub fn detect_stack(files: &BTreeMap<String, String>) -> StackProfile {
     if looks_like_llm(&lower_blob) {
         frameworks.insert("llm-app".into());
     }
+    if looks_like_graphql(&lower_blob) {
+        frameworks.insert("graphql".into());
+    }
 
     let recommended = recommend_skills(&languages, &frameworks);
     StackProfile {
@@ -165,6 +168,24 @@ fn looks_like_llm(blob: &str) -> bool {
     MARKERS.iter().any(|marker| blob.contains(marker))
 }
 
+fn looks_like_graphql(blob: &str) -> bool {
+    const MARKERS: [&str; 12] = [
+        "graphql",
+        "gql`",
+        "apollo",
+        "type query",
+        "type mutation",
+        "graphene",
+        "strawberry.federation",
+        "asyncgraphql",
+        "graphql-tag",
+        "@nestjs/graphql",
+        "buildschemadefinitions",
+        "resolver(",
+    ];
+    MARKERS.iter().any(|marker| blob.contains(marker))
+}
+
 fn recommend_skills(languages: &BTreeSet<String>, frameworks: &BTreeSet<String>) -> Vec<String> {
     let mut skills = Vec::new();
     let mut push = |id: &str| {
@@ -201,6 +222,10 @@ fn recommend_skills(languages: &BTreeSet<String>, frameworks: &BTreeSet<String>)
         }
     }
 
+    if frameworks.contains("graphql") {
+        push("graphql");
+    }
+
     let webby = languages.contains("php")
         || languages.contains("javascript")
         || languages.contains("typescript")
@@ -210,6 +235,7 @@ fn recommend_skills(languages: &BTreeSet<String>, frameworks: &BTreeSet<String>)
         || languages.contains("ruby")
         || languages.contains("go");
     if webby {
+        push("controls");
         push("asvs");
     }
 
@@ -218,7 +244,7 @@ fn recommend_skills(languages: &BTreeSet<String>, frameworks: &BTreeSet<String>)
     }
 
     // Keep prompt budgets bounded.
-    skills.truncate(5);
+    skills.truncate(6);
     skills
 }
 
@@ -252,5 +278,17 @@ mod tests {
         assert!(profile.frameworks.contains(&"llm-app".into()));
         assert!(profile.recommended_skills.contains(&"node".into()));
         assert!(profile.recommended_skills.contains(&"llm".into()));
+        assert!(profile.recommended_skills.contains(&"controls".into()));
+    }
+
+    #[test]
+    fn detects_graphql_stack() {
+        let files = BTreeMap::from([(
+            "src/schema.ts".into(),
+            "import { gql } from 'graphql-tag';\nconst typeDefs = gql` type Query { me: User } type Mutation { updateUser(id: ID!): User } `;\n".into(),
+        )]);
+        let profile = detect_stack(&files);
+        assert!(profile.frameworks.contains(&"graphql".into()));
+        assert!(profile.recommended_skills.contains(&"graphql".into()));
     }
 }

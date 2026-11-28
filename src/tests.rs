@@ -397,7 +397,7 @@ fn builds_user_json_and_auto_shape_helpers() {
         body["messages"][0]["content"]
             .as_str()
             .unwrap()
-            .contains("SOURCE JSON")
+            .contains("INPUT JSON")
     );
     assert_eq!(body["response_format"]["type"], "json_object");
 
@@ -422,6 +422,78 @@ fn builds_user_json_and_auto_shape_helpers() {
         ])
         .is_err()
     );
+}
+
+#[test]
+fn parses_and_validates_critic_reviews() {
+    let files = json!({
+        "fixtures/policy.txt": "policy\nidentity\n"
+    });
+    let expected = vec![json!({
+        "skill": "owasp",
+        "category": "A01:2025",
+        "path": "fixtures/policy.txt",
+        "line": 2,
+        "status": "needs_validation",
+        "evidence": "Caller identity is defined outside the supplied scope.",
+        "impact": "Authorization depends on the identity check.",
+        "remediation": "Verify that the caller is authenticated.",
+        "missing_fact": "The upstream authentication policy."
+    })];
+    let critic = json!({
+        "reviews": [{
+            "skill": "owasp",
+            "category": "A01:2025",
+            "path": "fixtures/policy.txt",
+            "line": 2,
+            "verdict": "overstated",
+            "severity_adjust": "lower",
+            "missing_evidence": "Whether an upstream gate already authenticates.",
+            "note": "Impact assumes a missing control that is not shown as absent."
+        }]
+    });
+    let body = serde_json::to_vec(&json!({
+        "choices": [{
+            "finish_reason": "stop",
+            "message": {"content": critic.to_string()}
+        }]
+    }))
+    .unwrap();
+    let parsed = parse_critic(&body, &expected, &files).unwrap();
+    assert_eq!(parsed.len(), 1);
+    assert_eq!(parsed[0].verdict, CriticVerdict::Overstated);
+
+    let mismatched = json!({
+        "reviews": [{
+            "skill": "secrets",
+            "category": "A01:2025",
+            "path": "fixtures/policy.txt",
+            "line": 2,
+            "verdict": "sound",
+            "severity_adjust": "same",
+            "missing_evidence": null,
+            "note": "ok"
+        }]
+    });
+    let bad = serde_json::to_vec(&json!({
+        "choices": [{
+            "finish_reason": "stop",
+            "message": {"content": mismatched.to_string()}
+        }]
+    }))
+    .unwrap();
+    assert!(parse_critic(&bad, &expected, &files).is_err());
+}
+
+#[test]
+fn compose_prompt_includes_controls_and_critic_rules() {
+    let controls = CATALOG.iter().find(|pack| pack.id == "controls").unwrap();
+    let prompt = compose_prompt(&[controls]);
+    assert!(prompt.contains("Pre-emit critic"));
+    assert!(prompt.contains("CTL01"));
+    assert!(prompt.contains("Skill pack: controls"));
+    let graphql = CATALOG.iter().find(|pack| pack.id == "graphql").unwrap();
+    assert!(compose_prompt(&[graphql]).contains("GQL01"));
 }
 
 #[test]

@@ -75,7 +75,11 @@ More findings ≠ better — triage `source_supported` first, then
 5. For multi-model consensus:
    - start with `consensus.findings` where `confidence` is `high`
    - treat `low` / disputed coverage as leads, not proof
-6. Verify each finding in the real source before changing production code.
+6. If `AI_REVIEW_CRITIC=1`, read `critic.reviews`:
+   - `refuted` / `unsafe_to_report` → park or drop
+   - `overstated` → downgrade severity / dig for the missing fact
+   - `sound` → still verify in source before shipping a fix
+7. Verify each finding in the real source before changing production code.
 
 Empty `findings` can still be a valid report (for example a docs-only fixture).
 
@@ -86,6 +90,7 @@ cargo +1.100.0 build --locked --release --bin ai-security-review
 export AI_REVIEW_API_KEY='...'
 export AI_REVIEW_BASE_URL='http://172.16.1.162:7899/v1'   # or https provider
 export AI_REVIEW_SKILLS=auto
+export AI_REVIEW_CRITIC=1   # optional second pass that tries to break weak findings
 ./target/release/ai-security-review ../my-app "$COMMIT" path/to/File.php > review.json
 ```
 
@@ -96,7 +101,8 @@ cargo +1.100.0 test --locked
 python3 scripts/smoke-test.py target/debug/ai-security-review
 ```
 
-See [SKILLS.md](SKILLS.md) for skill packs and auto detection details.
+See [SKILLS.md](SKILLS.md) for skill packs, auto detection, optional critic, and
+the cron skill-refresh script (`scripts/update-skills-cron.sh`).
 
 ## GitHub-hosted CI and Docker images
 
@@ -195,7 +201,8 @@ review workflow where available, and use the group along with the
 | `AI_REVIEW_BASE_URL` | `https://api.deepseek.com` | Base URL, for example `https://llm.internal.example/v1` or `http://172.16.1.162:7899/v1`. The CLI appends `/chat/completions`. Use HTTPS, or HTTP on loopback / RFC1918 private IPs. |
 | `AI_REVIEW_MODEL` | `deepseek-flash` | Exact model ID accepted by the endpoint. Ignored when `AI_REVIEW_MODELS` is set. |
 | `AI_REVIEW_MODELS` | unset | Comma-separated model IDs (max 5). Runs each model and emits a consensus report with `per_model` + `consensus`. |
-| `AI_REVIEW_SKILLS` | `owasp` | Comma-separated packs (`owasp`, `secrets`, `asvs`, `llm`, `diff`, `laravel`, `node`, `python`) or `auto` to detect language/framework and attach matching packs. Single `owasp` keeps the flat report shape. |
+| `AI_REVIEW_SKILLS` | `owasp` | Comma-separated packs (`owasp`, `secrets`, `asvs`, `controls`, `llm`, `diff`, `laravel`, `node`, `python`, `graphql`) or `auto` to detect language/framework and attach matching packs. Single `owasp` keeps the flat report shape. |
+| `AI_REVIEW_CRITIC` | unset | Set `1`/`true` for a source-only second pass that tries to break weak findings (`critic` block in the report). |
 | `AI_REVIEW_MAX_TOKENS` | `16384` | Completion budget. Raise for reasoning models that otherwise finish with `length`. |
 | `AI_REVIEW_TIMEOUT_SECS` | `180` | Per-request HTTP timeout. |
 | `AI_REVIEW_REQUEST_SHAPE` | `auto` | `auto` tries `system_json` → `user_json` → `system_plain` when a shape is rejected or returns unusable JSON. Force with `system_json`, `user_json`, or `system_plain`. |
@@ -217,6 +224,9 @@ without the API key and then gives the key only to the fixture step. Keep the
 manual trigger for the initial pilot.
 [Manual workflow runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
 
+A fuller copy with job outputs + a follow-up triage job lives at
+[`.github/workflows/ai-security-review.example.yml`](.github/workflows/ai-security-review.example.yml).
+
 ```yaml
 name: AI Security Review
 on: workflow_dispatch
@@ -230,12 +240,17 @@ jobs:
     runs-on: [self-hosted, linux, ai-review]
     environment: security-review
     timeout-minutes: 40
+    outputs:
+      finding_count: ${{ steps.summary.outputs.finding_count }}
+      actionable_count: ${{ steps.summary.outputs.actionable_count }}
+      has_actionable: ${{ steps.summary.outputs.has_actionable }}
+      reviewed_commit: ${{ steps.summary.outputs.reviewed_commit }}
     steps:
       - name: Check out the reviewer
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           repository: solutionforest/ai-security-review
-          ref: b443286d1569e85fcbaa14ef7a83f5fc077806e5
+          ref: main
           persist-credentials: false
       - name: Build the reviewer
         run: cargo +1.100.0 build --locked --release --bin ai-security-review
@@ -248,14 +263,44 @@ jobs:
           AI_REVIEW_MAX_TOKENS: ${{ vars.AI_REVIEW_MAX_TOKENS }}
         run: |
           target/release/ai-security-review . "$(git rev-parse HEAD)" fixtures/policy.txt > review.json
+      - name: Build workflow summary
+        id: summary
+        run: |
+          python3 scripts/report-summary.py review.json \
+            --out summary.json \
+            --github-output \
+            --step-summary
       - name: Upload the report
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: ai-security-review
-          path: review.json
+          path: |
+            review.json
+            summary.json
           if-no-files-found: error
           retention-days: 3
+
+  triage:
+    needs: review
+    runs-on: ubuntu-latest
+    if: needs.review.outputs.has_actionable == 'true'
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: ai-security-review
+          path: reports
+      - run: |
+          echo "actionable=${{ needs.review.outputs.actionable_count }}"
+          cat reports/summary.json
 ```
+
+### What later jobs get
+
+| Artifact / output | Use |
+| --- | --- |
+| `review.json` | Full validated model report (coverage, findings, consensus, critic) |
+| `summary.json` | Compact counts for gating / dashboards |
+| `needs.review.outputs.*` | `finding_count`, `actionable_count`, `has_actionable`, `reviewed_commit` without downloading |
 
 On GitHub, select **Actions → AI Security Review → Run workflow**, choose
 `main`, and open the run. Download **ai-security-review** under **Artifacts**.

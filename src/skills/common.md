@@ -13,6 +13,32 @@ Finding triage:
 - Use needs_validation when a specific missing fact determines whether the
   concern is real. State the missing fact and describe the impact conditionally.
 - Recommend the smallest source change that restores the expected control.
+- Prefer remediations that restore a concrete control class when applicable:
+  object/function authorization, binding allowlists, identity canonicalisation,
+  state-machine integrity, credential/token policy, parser strictness, path or
+  namespace control, cache/key discipline, cost/resource limits, audit integrity,
+  or protocol lifecycle checks.
+
+Pre-emit critic (required before adding a finding):
+Attack the candidate finding on these axes and drop or downgrade it if one holds:
+1. PUBLIC BY NATURE — the data or object is already public in the supplied design.
+2. CLIENT-ONLY CONTROL — the only “protection” is a client check; that is a hint,
+   not proof the server is safe. Prefer a server-side finding if the handler lacks
+   the control; do not invent a client bypass as an exploit write-up.
+3. ECHO / REFLECTION — observed output is reflection of input, not stored state.
+4. IGNORED INPUT — the code accepts a field but never uses it for authz or writes.
+5. CACHE OR EDGE — difference would require runtime cache/CDN behaviour not shown.
+6. CONTROL ALREADY PRESENT — nearby middleware, policy, gate, or parameterized API
+   already enforces the expected control for this path.
+7. SPECULATION — impact depends on undeclared deployment facts; use
+   needs_validation with one concrete missing_fact, or omit the finding.
+
+Evidence bar:
+- source_supported only when the supplied text itself shows the missing or broken
+  control and a plausible impact without inventing runtime behaviour.
+- needs_validation when one concrete missing fact would settle the claim.
+- Prefer fewer high-quality findings over long speculative lists.
+- Empty findings is valid when the supplied text does not support an issue.
 
 Coverage labeling (required for every category ID listed below):
 - reviewed — the supplied text contains enough detail to judge that category.

@@ -1,0 +1,8 @@
+# Example crontab entries for ai-security-review skill refresh.
+# Replace /path/to/ai-security-review with your checkout.
+#
+# Weekly apply (Monday 03:15 UTC): rewrite controls.md + upstream-stack-hints.md
+15 3 * * 1 /path/to/ai-security-review/scripts/update-skills-cron.sh --apply
+#
+# Daily drift check only (exit 2 in the log when updates are available)
+30 4 * * * /path/to/ai-security-review/scripts/update-skills-cron.sh --check

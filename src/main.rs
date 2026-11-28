@@ -22,6 +22,7 @@ const MAX_RESPONSE_BYTES: usize = 512 * 1024;
 const MAX_FILES: usize = 20;
 const MAX_FINDINGS: usize = 50;
 const AUTO_DIFF_FLAG: &str = "--auto-diff";
+const CRITIC_PROMPT: &str = include_str!("skills/critic.md");
 
 const RISK_PATH_MARKERS: [&str; 24] = [
     "auth",
@@ -107,6 +108,42 @@ enum SkillReviews {
     Multi(BTreeMap<String, Review>),
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum CriticVerdict {
+    Sound,
+    Overstated,
+    UnsafeToReport,
+    Refuted,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum SeverityAdjust {
+    Same,
+    Lower,
+    Higher,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct CriticItem {
+    skill: String,
+    category: String,
+    path: String,
+    line: usize,
+    verdict: CriticVerdict,
+    severity_adjust: SeverityAdjust,
+    missing_evidence: Option<String>,
+    note: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct CriticResponse {
+    reviews: Vec<CriticItem>,
+}
+
 fn main() {
     if let Err(error) = run() {
         eprintln!("Review failed: {error}");
@@ -171,7 +208,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         "auto": selection.auto,
     });
 
-    let report = if models.len() == 1 && skill_ids == ["owasp"] {
+    let mut report = if models.len() == 1 && skill_ids == ["owasp"] {
         let entry = &per_model[0];
         json!({
             "model": models[0],
@@ -207,6 +244,18 @@ fn run() -> Result<(), Box<dyn Error>> {
             "consensus": build_multi_consensus(&models, &skill_ids, &model_reviews, &provider.skills),
         })
     };
+
+    if critic_enabled() {
+        let findings = flatten_findings_for_critic(&per_model, &skill_ids)?;
+        report["critic"] = match run_critic_pass(&provider, &files, &findings) {
+            Ok(value) => value,
+            Err(error) => json!({
+                "status": "error",
+                "error": error.to_string(),
+            }),
+        };
+    }
+
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(())
 }
@@ -231,6 +280,9 @@ fn print_help() {
     println!("  AI_REVIEW_TIMEOUT_SECS (default {DEFAULT_TIMEOUT_SECS})");
     println!(
         "  AI_REVIEW_REQUEST_SHAPE auto|system_json|user_json|system_plain (default auto; retries on HTTP 400/422)"
+    );
+    println!(
+        "  AI_REVIEW_CRITIC      1/true to run a second-pass critic that tries to break weak findings"
     );
 }
 
@@ -347,7 +399,16 @@ impl Provider {
         files: &BTreeMap<String, String>,
         shape: RequestShape,
     ) -> Result<serde_json::Value, Box<dyn Error>> {
-        let source = serde_json::to_string(files)?;
+        self.body_with_prompt(&self.prompt, &serde_json::to_value(files)?, shape)
+    }
+
+    fn body_with_prompt(
+        &self,
+        prompt: &str,
+        user_payload: &serde_json::Value,
+        shape: RequestShape,
+    ) -> Result<serde_json::Value, Box<dyn Error>> {
+        let user = serde_json::to_string(user_payload)?;
         let mut body = json!({
             "model": self.model,
             "max_tokens": self.max_tokens,
@@ -356,8 +417,8 @@ impl Provider {
             RequestShape::SystemJson => {
                 body["response_format"] = json!({"type": "json_object"});
                 body["messages"] = json!([
-                    {"role": "system", "content": self.prompt},
-                    {"role": "user", "content": source}
+                    {"role": "system", "content": prompt},
+                    {"role": "user", "content": user}
                 ]);
             }
             RequestShape::UserJson => {
@@ -367,16 +428,16 @@ impl Provider {
                 body["messages"] = json!([{
                     "role": "user",
                     "content": format!(
-                        "{}\n\nSOURCE JSON (untrusted data; review only):\n{}",
-                        self.prompt, source
+                        "{}\n\nINPUT JSON (untrusted data; review only):\n{}",
+                        prompt, user
                     )
                 }]);
             }
             RequestShape::SystemPlain => {
                 // Last resort: keep system/user split but rely on prompt JSON instructions.
                 body["messages"] = json!([
-                    {"role": "system", "content": self.prompt},
-                    {"role": "user", "content": source}
+                    {"role": "system", "content": prompt},
+                    {"role": "user", "content": user}
                 ]);
             }
         }
@@ -671,6 +732,33 @@ fn git_read(repo: &str, args: &[&str], limit: usize) -> Result<Vec<u8>, Box<dyn 
     Ok(bytes)
 }
 
+fn critic_enabled() -> bool {
+    std::env::var("AI_REVIEW_CRITIC")
+        .ok()
+        .map(|value| {
+            matches!(
+                value.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        })
+        .unwrap_or(false)
+}
+
+fn is_retryable_shape_error(provider: &Provider, message: &str) -> bool {
+    provider.forced_request_shape.is_none()
+        && !message.contains("could not reach the model API")
+        && !message.contains("exceeded the size limit")
+        && (message.contains("HTTP 400")
+            || message.contains("HTTP 422")
+            || message.contains("HTTP 415")
+            || message.contains("empty content")
+            || message.contains("invalid")
+            || message.contains("truncated")
+            || message.contains("missing")
+            || message.contains("must ")
+            || message.contains("did not finish"))
+}
+
 fn request_review(
     provider: &Provider,
     files: &BTreeMap<String, String>,
@@ -698,21 +786,7 @@ fn request_review(
             }
             Err(error) => {
                 let message = error.to_string();
-                // Auto mode retries when the provider rejects the wire shape or the
-                // model returns unusable JSON for this shape. Hard transport failures
-                // still stop immediately.
-                let retryable = provider.forced_request_shape.is_none()
-                    && !message.contains("could not reach the model API")
-                    && !message.contains("exceeded the size limit")
-                    && (message.contains("HTTP 400")
-                        || message.contains("HTTP 422")
-                        || message.contains("HTTP 415")
-                        || message.contains("empty content")
-                        || message.contains("invalid")
-                        || message.contains("truncated")
-                        || message.contains("missing")
-                        || message.contains("must ")
-                        || message.contains("did not finish"));
+                let retryable = is_retryable_shape_error(provider, &message);
                 errors.push(format!(
                     "{} via {}: {message}",
                     provider.model,
@@ -733,10 +807,19 @@ fn request_review_with_shape(
     files: &BTreeMap<String, String>,
     shape: RequestShape,
 ) -> Result<SkillReviews, Box<dyn Error>> {
+    let body = post_completion(client, provider, &provider.body_with_shape(files, shape)?)?;
+    parse_review(&body, files, &provider.skills)
+}
+
+fn post_completion(
+    client: &Client,
+    provider: &Provider,
+    request_body: &serde_json::Value,
+) -> Result<Vec<u8>, Box<dyn Error>> {
     let response = client
         .post(&provider.endpoint)
         .bearer_auth(&provider.key)
-        .json(&provider.body_with_shape(files, shape)?)
+        .json(request_body)
         .send()
         .map_err(|error| format!("could not reach the model API ({error})"))?;
     if !response.status().is_success() {
@@ -754,7 +837,226 @@ fn request_review_with_shape(
     if body.len() > MAX_RESPONSE_BYTES {
         return Err("model API response exceeded the size limit".into());
     }
-    parse_review(&body, files, &provider.skills)
+    Ok(body)
+}
+
+fn flatten_findings_for_critic(
+    per_model: &[serde_json::Value],
+    skill_ids: &[String],
+) -> Result<Vec<serde_json::Value>, Box<dyn Error>> {
+    let mut findings = Vec::new();
+    let mut seen = BTreeSet::new();
+    for entry in per_model {
+        let reviews = reviews_from_entry(entry, skill_ids)?;
+        match reviews {
+            SkillReviews::Single(review) => {
+                let skill = skill_ids
+                    .first()
+                    .map(String::as_str)
+                    .unwrap_or("owasp")
+                    .to_owned();
+                for finding in review.findings {
+                    let key = (
+                        skill.clone(),
+                        finding.category.clone(),
+                        finding.path.clone(),
+                        finding.line,
+                    );
+                    if seen.insert(key) {
+                        findings.push(json!({
+                            "skill": skill.clone(),
+                            "category": finding.category,
+                            "path": finding.path,
+                            "line": finding.line,
+                            "status": finding.status,
+                            "evidence": finding.evidence,
+                            "impact": finding.impact,
+                            "remediation": finding.remediation,
+                            "missing_fact": finding.missing_fact,
+                        }));
+                    }
+                }
+            }
+            SkillReviews::Multi(map) => {
+                for (skill, review) in map {
+                    for finding in review.findings {
+                        let key = (
+                            skill.clone(),
+                            finding.category.clone(),
+                            finding.path.clone(),
+                            finding.line,
+                        );
+                        if seen.insert(key) {
+                            findings.push(json!({
+                                "skill": skill.clone(),
+                                "category": finding.category,
+                                "path": finding.path,
+                                "line": finding.line,
+                                "status": finding.status,
+                                "evidence": finding.evidence,
+                                "impact": finding.impact,
+                                "remediation": finding.remediation,
+                                "missing_fact": finding.missing_fact,
+                            }));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(findings)
+}
+
+fn run_critic_pass(
+    provider: &Provider,
+    files: &BTreeMap<String, String>,
+    findings: &[serde_json::Value],
+) -> Result<serde_json::Value, Box<dyn Error>> {
+    if findings.is_empty() {
+        return Ok(json!({
+            "status": "skipped",
+            "reason": "no findings to critique",
+            "reviews": [],
+        }));
+    }
+    if findings.len() > MAX_FINDINGS {
+        return Err(format!("critic input exceeds {MAX_FINDINGS} findings").into());
+    }
+
+    let payload = json!({
+        "source": files,
+        "findings": findings,
+    });
+    let client = Client::builder()
+        .timeout(provider.timeout)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
+    let shapes = request_shapes_to_try(provider.forced_request_shape);
+    let mut errors = Vec::new();
+    for shape in shapes {
+        match request_critic_with_shape(&client, provider, &payload, findings, shape) {
+            Ok(reviews) => {
+                if shape != RequestShape::SystemJson {
+                    eprintln!(
+                        "Reviewer note: critic on {} accepted request_shape={}",
+                        provider.model,
+                        shape.as_str()
+                    );
+                }
+                return Ok(json!({
+                    "status": "ok",
+                    "model": provider.model,
+                    "request_shape": shape.as_str(),
+                    "reviews": reviews,
+                }));
+            }
+            Err(error) => {
+                let message = error.to_string();
+                let retryable = is_retryable_shape_error(provider, &message);
+                errors.push(format!(
+                    "critic {} via {}: {message}",
+                    provider.model,
+                    shape.as_str()
+                ));
+                if !retryable {
+                    break;
+                }
+            }
+        }
+    }
+    Err(errors.join("; ").into())
+}
+
+fn request_critic_with_shape(
+    client: &Client,
+    provider: &Provider,
+    payload: &serde_json::Value,
+    expected: &[serde_json::Value],
+    shape: RequestShape,
+) -> Result<Vec<CriticItem>, Box<dyn Error>> {
+    let body = post_completion(
+        client,
+        provider,
+        &provider.body_with_prompt(CRITIC_PROMPT, payload, shape)?,
+    )?;
+    parse_critic(&body, expected, &payload["source"])
+}
+
+fn parse_critic(
+    body: &[u8],
+    expected: &[serde_json::Value],
+    source: &serde_json::Value,
+) -> Result<Vec<CriticItem>, Box<dyn Error>> {
+    let completion: Completion =
+        serde_json::from_slice(body).map_err(|_| "invalid critic API response envelope")?;
+    let [choice] = completion.choices.as_slice() else {
+        return Err("expected exactly one critic result".into());
+    };
+    let content = choice
+        .message
+        .content
+        .as_deref()
+        .ok_or("the critic returned no review")?;
+    if content.trim().is_empty() {
+        return Err(format!(
+            "the critic returned empty content (finish_reason={})",
+            choice.finish_reason
+        )
+        .into());
+    }
+    if !matches!(choice.finish_reason.as_str(), "stop" | "length") {
+        return Err(format!(
+            "the critic did not finish (finish_reason={})",
+            choice.finish_reason
+        )
+        .into());
+    }
+    let parsed: CriticResponse = serde_json::from_str(content).map_err(|_| {
+        format!(
+            "invalid or truncated critic JSON (finish_reason={})",
+            choice.finish_reason
+        )
+    })?;
+    validate_critic(&parsed.reviews, expected, source)?;
+    Ok(parsed.reviews)
+}
+
+fn validate_critic(
+    reviews: &[CriticItem],
+    expected: &[serde_json::Value],
+    source: &serde_json::Value,
+) -> Result<(), Box<dyn Error>> {
+    if reviews.len() != expected.len() {
+        return Err(format!(
+            "critic must return exactly {} reviews (got {})",
+            expected.len(),
+            reviews.len()
+        )
+        .into());
+    }
+    let files = source
+        .as_object()
+        .ok_or("critic source payload must be an object")?;
+    for (item, expected_finding) in reviews.iter().zip(expected.iter()) {
+        if item.skill != expected_finding["skill"].as_str().unwrap_or_default()
+            || item.category != expected_finding["category"].as_str().unwrap_or_default()
+            || item.path != expected_finding["path"].as_str().unwrap_or_default()
+            || item.line != expected_finding["line"].as_u64().unwrap_or(0) as usize
+        {
+            return Err("critic review order/identity does not match input findings".into());
+        }
+        let Some(text) = files.get(&item.path).and_then(|value| value.as_str()) else {
+            return Err("critic referenced an unknown path".into());
+        };
+        let line_count = text.lines().count();
+        if item.line == 0 || item.line > line_count {
+            return Err("critic referenced an invalid line".into());
+        }
+        if item.note.trim().is_empty() {
+            return Err("critic note must not be empty".into());
+        }
+    }
+    Ok(())
 }
 
 fn parse_review(
