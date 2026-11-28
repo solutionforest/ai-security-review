@@ -83,6 +83,111 @@ More findings ≠ better — triage `source_supported` first, then
 
 Empty `findings` can still be a valid report (for example a docs-only fixture).
 
+## After review: result demo (mock)
+
+Illustrative output only — not a live run. Full fixtures:
+[`docs/examples/mock-review.json`](docs/examples/mock-review.json) and
+[`docs/examples/mock-summary.json`](docs/examples/mock-summary.json).
+
+![Mock review.json and summary.json](docs/images/mock-review-result.jpg)
+
+After the CLI finishes, you typically have:
+
+1. **`review.json`** — validated model report (skills, findings, optional `critic`)
+2. **`summary.json`** — compact counts for Actions job outputs / later steps
+
+```sh
+./target/release/ai-security-review ../my-app "$COMMIT" app/Http/Controllers/ProfileController.php > review.json
+python3 scripts/report-summary.py review.json --out summary.json
+```
+
+**`summary.json` (mock)**
+
+```json
+{
+  "reviewed_commit": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+  "models": ["deepseek-flash"],
+  "selected_skills": ["owasp", "secrets", "controls", "laravel"],
+  "finding_count": 4,
+  "source_supported_count": 3,
+  "needs_validation_count": 1,
+  "critic_status": "ok",
+  "critic_counts": {
+    "sound": 3,
+    "overstated": 1,
+    "unsafe_to_report": 0,
+    "refuted": 0
+  },
+  "actionable_count": 3,
+  "has_findings": true,
+  "has_actionable": true
+}
+```
+
+**`review.json` excerpt (mock)**
+
+```json
+{
+  "model": "deepseek-flash",
+  "reviewed_commit": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+  "reviewed_paths": ["app/Http/Controllers/ProfileController.php"],
+  "selected_skills": ["owasp", "secrets", "controls", "laravel"],
+  "stack": {
+    "languages": ["php"],
+    "frameworks": ["laravel"],
+    "auto": true
+  },
+  "skills": {
+    "owasp": {
+      "findings": [
+        {
+          "category": "A01:2025",
+          "path": "app/Http/Controllers/ProfileController.php",
+          "line": 42,
+          "status": "source_supported",
+          "evidence": "show() loads a user by request id with no authorize() or policy call.",
+          "impact": "A caller who can hit this route may read another principal's profile.",
+          "remediation": "Authorize the target user before returning it.",
+          "missing_fact": null
+        },
+        {
+          "category": "A05:2025",
+          "path": "app/Http/Controllers/ProfileController.php",
+          "line": 58,
+          "status": "needs_validation",
+          "evidence": "whereRaw concatenates a request filter; parameterization is not visible.",
+          "impact": "Possible SQL injection if the value is attacker-controlled.",
+          "remediation": "Use bound parameters or query builder where().",
+          "missing_fact": "Whether $filter is validated before whereRaw."
+        }
+      ]
+    }
+  },
+  "critic": {
+    "status": "ok",
+    "reviews": [
+      {
+        "category": "A01:2025",
+        "line": 42,
+        "verdict": "sound",
+        "note": "No authorization call is visible beside the id-based fetch."
+      },
+      {
+        "category": "A05:2025",
+        "line": 58,
+        "verdict": "overstated",
+        "severity_adjust": "lower",
+        "note": "Impact depends on an unseen sanitizer."
+      }
+    ]
+  }
+}
+```
+
+Triage tip: start with `source_supported` + critic `sound`, then chase `needs_validation` /
+`overstated`. In GitHub Actions, download the `ai-security-review` artifact or read
+`needs.review.outputs.has_actionable`.
+
 ## Quick start (local)
 
 ```sh

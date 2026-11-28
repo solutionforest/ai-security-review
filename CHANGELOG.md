@@ -4,6 +4,9 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+### Changed
+- README shows an after-review mock result (`docs/examples/mock-*.json` + screenshot).
+
 ## 2026-11-29
 
 ### Added

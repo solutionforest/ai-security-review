@@ -1,0 +1,167 @@
+{
+  "model": "deepseek-flash",
+  "reviewed_commit": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+  "reviewed_paths": [
+    "app/Http/Controllers/ProfileController.php"
+  ],
+  "request_shape": "system_json",
+  "selected_skills": [
+    "owasp",
+    "secrets",
+    "controls",
+    "laravel"
+  ],
+  "stack": {
+    "languages": ["php"],
+    "frameworks": ["laravel"],
+    "recommended_skills": ["owasp", "secrets", "laravel", "controls", "asvs"],
+    "auto": true
+  },
+  "skills": {
+    "owasp": {
+      "coverage": {
+        "A01:2025": "reviewed",
+        "A02:2025": "insufficient_evidence",
+        "A03:2025": "not_applicable",
+        "A04:2025": "not_applicable",
+        "A05:2025": "reviewed",
+        "A06:2025": "insufficient_evidence",
+        "A07:2025": "insufficient_evidence",
+        "A08:2025": "not_applicable",
+        "A09:2025": "insufficient_evidence",
+        "A10:2025": "insufficient_evidence"
+      },
+      "findings": [
+        {
+          "category": "A01:2025",
+          "path": "app/Http/Controllers/ProfileController.php",
+          "line": 42,
+          "status": "source_supported",
+          "evidence": "show() loads a user by request id with no authorize() or policy call in the supplied method.",
+          "impact": "A caller who can hit this route may read another principal's profile record.",
+          "remediation": "Authorize the target user before returning it, for example via a policy or gate.",
+          "missing_fact": null
+        },
+        {
+          "category": "A05:2025",
+          "path": "app/Http/Controllers/ProfileController.php",
+          "line": 58,
+          "status": "needs_validation",
+          "evidence": "A whereRaw fragment concatenates a request filter; parameterization is not visible in this snippet.",
+          "impact": "If the value is attacker-controlled and unparameterized, SQL injection is possible.",
+          "remediation": "Use bound parameters or the query builder where() API instead of string concatenation.",
+          "missing_fact": "Whether $filter is validated/allowlisted before reaching whereRaw."
+        }
+      ]
+    },
+    "secrets": {
+      "coverage": {
+        "SEC01": "not_applicable",
+        "SEC02": "not_applicable",
+        "SEC03": "not_applicable",
+        "SEC04": "not_applicable",
+        "SEC05": "not_applicable"
+      },
+      "findings": []
+    },
+    "controls": {
+      "coverage": {
+        "CTL01": "reviewed",
+        "CTL02": "insufficient_evidence",
+        "CTL03": "not_applicable",
+        "CTL04": "insufficient_evidence",
+        "CTL05": "not_applicable",
+        "CTL06": "not_applicable",
+        "CTL07": "insufficient_evidence",
+        "CTL08": "reviewed",
+        "CTL09": "not_applicable",
+        "CTL10": "not_applicable",
+        "CTL11": "insufficient_evidence",
+        "CTL12": "not_applicable"
+      },
+      "findings": [
+        {
+          "category": "CTL01",
+          "path": "app/Http/Controllers/ProfileController.php",
+          "line": 42,
+          "status": "source_supported",
+          "evidence": "Object fetch uses a client-supplied id without an ownership check in the same method.",
+          "impact": "Cross-user profile reads if the route is reachable.",
+          "remediation": "Enforce object-level authorization after resolving the record.",
+          "missing_fact": null
+        }
+      ]
+    },
+    "laravel": {
+      "coverage": {
+        "LAR01": "not_applicable",
+        "LAR02": "reviewed",
+        "LAR03": "reviewed",
+        "LAR04": "not_applicable",
+        "LAR05": "not_applicable",
+        "LAR06": "insufficient_evidence",
+        "LAR07": "reviewed",
+        "LAR08": "not_applicable"
+      },
+      "findings": [
+        {
+          "category": "LAR02",
+          "path": "app/Http/Controllers/ProfileController.php",
+          "line": 42,
+          "status": "source_supported",
+          "evidence": "Controller action has no $this->authorize(), middleware mention, or policy call in the supplied source.",
+          "impact": "Authorization may be missing for this profile read.",
+          "remediation": "Add a UserPolicy show check or equivalent gate before returning the model.",
+          "missing_fact": null
+        }
+      ]
+    }
+  },
+  "critic": {
+    "status": "ok",
+    "model": "deepseek-flash",
+    "request_shape": "system_json",
+    "reviews": [
+      {
+        "skill": "owasp",
+        "category": "A01:2025",
+        "path": "app/Http/Controllers/ProfileController.php",
+        "line": 42,
+        "verdict": "sound",
+        "severity_adjust": "same",
+        "missing_evidence": null,
+        "note": "No authorization call is visible beside the id-based fetch."
+      },
+      {
+        "skill": "owasp",
+        "category": "A05:2025",
+        "path": "app/Http/Controllers/ProfileController.php",
+        "line": 58,
+        "verdict": "overstated",
+        "severity_adjust": "lower",
+        "missing_evidence": "Whether $filter is allowlisted before whereRaw.",
+        "note": "Status already needs_validation; impact depends on an unseen sanitizer."
+      },
+      {
+        "skill": "controls",
+        "category": "CTL01",
+        "path": "app/Http/Controllers/ProfileController.php",
+        "line": 42,
+        "verdict": "sound",
+        "severity_adjust": "same",
+        "missing_evidence": null,
+        "note": "Duplicates the access-control gap with a control-class label."
+      },
+      {
+        "skill": "laravel",
+        "category": "LAR02",
+        "path": "app/Http/Controllers/ProfileController.php",
+        "line": 42,
+        "verdict": "sound",
+        "severity_adjust": "same",
+        "missing_evidence": null,
+        "note": "Laravel-specific framing of the same missing authorize() call."
+      }
+    ]
+  }
+}
