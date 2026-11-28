@@ -1,4 +1,5 @@
-use std::collections::BTreeSet;
+use crate::detect::{StackProfile, detect_stack};
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 
 #[derive(Clone, Copy)]
@@ -56,39 +57,113 @@ pub const CATALOG: &[SkillPack] = &[
         categories: &["DIFF01", "DIFF02", "DIFF03", "DIFF04", "DIFF05"],
         body: include_str!("skills/diff.md"),
     },
+    SkillPack {
+        id: "laravel",
+        categories: &["LAR01", "LAR02", "LAR03", "LAR04", "LAR05", "LAR06"],
+        body: include_str!("skills/laravel.md"),
+    },
+    SkillPack {
+        id: "node",
+        categories: &["NODE01", "NODE02", "NODE03", "NODE04", "NODE05", "NODE06"],
+        body: include_str!("skills/node.md"),
+    },
+    SkillPack {
+        id: "python",
+        categories: &["PY01", "PY02", "PY03", "PY04", "PY05", "PY06"],
+        body: include_str!("skills/python.md"),
+    },
 ];
 
-pub fn parse_skills(raw: Option<String>) -> Result<Vec<&'static SkillPack>, Box<dyn Error>> {
-    let list = raw.unwrap_or_else(|| "owasp".into());
-    let mut selected = Vec::new();
+#[derive(Clone)]
+pub struct SkillSelection {
+    pub skills: Vec<&'static SkillPack>,
+    pub stack: StackProfile,
+    pub auto: bool,
+}
+
+pub fn resolve_skills(
+    raw: Option<String>,
+    files: &BTreeMap<String, String>,
+    auto_diff: bool,
+) -> Result<SkillSelection, Box<dyn Error>> {
+    let stack = detect_stack(files);
+    let raw = raw.unwrap_or_else(|| "owasp".into());
+    let parts: Vec<_> = raw
+        .split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect();
+    if parts.is_empty() {
+        return Err("AI_REVIEW_SKILLS must list at least one skill or auto".into());
+    }
+
+    let wants_auto = parts.iter().any(|part| part.eq_ignore_ascii_case("auto"));
+    let mut ids = Vec::new();
     let mut seen = BTreeSet::new();
-    for part in list.split(',') {
-        let id = part.trim();
-        if id.is_empty() {
-            continue;
+
+    let mut push = |id: &str| -> Result<(), Box<dyn Error>> {
+        if id.eq_ignore_ascii_case("auto") {
+            return Ok(());
         }
-        let pack = CATALOG.iter().find(|pack| pack.id == id).ok_or_else(|| {
-            format!(
-                "unknown AI_REVIEW_SKILLS entry '{id}' (supported: {})",
+        if !CATALOG.iter().any(|pack| pack.id == id) {
+            return Err(format!(
+                "unknown AI_REVIEW_SKILLS entry '{id}' (supported: auto, {})",
                 CATALOG
                     .iter()
                     .map(|pack| pack.id)
                     .collect::<Vec<_>>()
                     .join(", ")
             )
-        })?;
-        if !seen.insert(pack.id) {
-            return Err("AI_REVIEW_SKILLS must not repeat skill IDs".into());
+            .into());
         }
-        selected.push(pack);
+        if seen.insert(id.to_owned()) {
+            ids.push(id.to_owned());
+        }
+        Ok(())
+    };
+
+    if wants_auto && parts.len() == 1 {
+        for id in &stack.recommended_skills {
+            push(id)?;
+        }
+    } else {
+        for part in &parts {
+            push(part)?;
+        }
+        if wants_auto {
+            for id in &stack.recommended_skills {
+                push(id)?;
+            }
+        }
     }
-    if selected.is_empty() {
-        return Err("AI_REVIEW_SKILLS must list at least one skill".into());
+
+    if auto_diff {
+        push("diff")?;
     }
-    if selected.len() > CATALOG.len() {
-        return Err("AI_REVIEW_SKILLS lists too many skills".into());
+
+    if ids.is_empty() {
+        seen.insert("owasp".into());
+        ids.push("owasp".into());
     }
-    Ok(selected)
+    if ids.len() > 6 {
+        ids.truncate(6);
+    }
+
+    let skills = ids
+        .iter()
+        .map(|id| {
+            CATALOG
+                .iter()
+                .find(|pack| pack.id == id.as_str())
+                .expect("skill id validated")
+        })
+        .collect();
+
+    Ok(SkillSelection {
+        skills,
+        stack,
+        auto: wants_auto || auto_diff,
+    })
 }
 
 pub fn compose_prompt(skills: &[&SkillPack]) -> String {

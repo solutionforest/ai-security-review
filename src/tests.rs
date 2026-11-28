@@ -336,11 +336,10 @@ fn accepts_any_openai_compatible_host_and_model() {
 }
 
 #[test]
-fn parses_multi_model_and_skill_env() {
+fn parses_multi_model_and_resolves_auto_skills() {
     let multi = provider(&[
         ("AI_REVIEW_API_KEY", "k"),
         ("AI_REVIEW_MODELS", "deepseek-flash, z-ai/glm-5.3-flash"),
-        ("AI_REVIEW_SKILLS", "owasp,secrets,asvs"),
     ])
     .unwrap();
     assert_eq!(
@@ -350,16 +349,6 @@ fn parses_multi_model_and_skill_env() {
             "z-ai/glm-5.3-flash".to_string()
         ]
     );
-    assert_eq!(
-        multi.skills.iter().map(|pack| pack.id).collect::<Vec<_>>(),
-        vec!["owasp", "secrets", "asvs"]
-    );
-    assert!(multi.prompt.contains("Skill pack: secrets"));
-    assert!(
-        multi
-            .prompt
-            .contains("Prefer this over not_applicable when unsure")
-    );
     assert!(
         provider(&[
             ("AI_REVIEW_API_KEY", "k"),
@@ -367,13 +356,25 @@ fn parses_multi_model_and_skill_env() {
         ])
         .is_err()
     );
-    assert!(
-        provider(&[
-            ("AI_REVIEW_API_KEY", "k"),
-            ("AI_REVIEW_SKILLS", "owasp,nope"),
-        ])
-        .is_err()
-    );
+
+    let laravel_files = BTreeMap::from([(
+        "app/Http/Controllers/X.php".into(),
+        "<?php use Illuminate\\Http\\Request; class X extends Controller {}".into(),
+    )]);
+    let auto = resolve_skills(Some("auto".into()), &laravel_files, false).unwrap();
+    assert!(auto.auto);
+    assert!(auto.stack.frameworks.iter().any(|f| f == "laravel"));
+    assert!(auto.skills.iter().any(|pack| pack.id == "laravel"));
+    assert!(auto.skills.iter().any(|pack| pack.id == "owasp"));
+    assert!(auto.skills.iter().any(|pack| pack.id == "secrets"));
+
+    let mut provider_with_skills = provider(&[("AI_REVIEW_API_KEY", "k")]).unwrap();
+    provider_with_skills.set_skills(auto.skills.clone());
+    assert!(provider_with_skills.prompt.contains("Skill pack: laravel"));
+
+    let merged = resolve_skills(Some("owasp,auto".into()), &laravel_files, true).unwrap();
+    assert!(merged.skills.iter().any(|pack| pack.id == "diff"));
+    assert!(resolve_skills(Some("owasp,nope".into()), &laravel_files, false).is_err());
 }
 
 #[test]

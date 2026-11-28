@@ -1,9 +1,10 @@
+mod detect;
 mod skills;
 
 use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use skills::{CATALOG, SkillPack, category_set, compose_prompt, parse_skills};
+use skills::{CATALOG, SkillPack, category_set, compose_prompt, resolve_skills};
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::io::Read;
@@ -125,12 +126,28 @@ fn run() -> Result<(), Box<dyn Error>> {
         );
     };
     let (auto_base, paths) = parse_path_args(rest)?;
+    let used_auto_diff = auto_base.is_some();
     let files = if let Some(base) = auto_base {
         collect_auto_diff(repo, commit, &base)?
     } else {
         collect_source(repo, commit, &paths)?
     };
-    let provider = Provider::from_lookup(|name| std::env::var(name).ok())?;
+    let skill_raw = std::env::var("AI_REVIEW_SKILLS").ok();
+    let selection = resolve_skills(skill_raw, &files, used_auto_diff)?;
+    if selection.auto {
+        eprintln!(
+            "Reviewer note: detected languages={:?} frameworks={:?} skills={:?}",
+            selection.stack.languages,
+            selection.stack.frameworks,
+            selection
+                .skills
+                .iter()
+                .map(|pack| pack.id)
+                .collect::<Vec<_>>()
+        );
+    }
+    let mut provider = Provider::from_lookup(|name| std::env::var(name).ok())?;
+    provider.set_skills(selection.skills.clone());
     let models = provider.models.clone();
     let skill_ids: Vec<_> = provider
         .skills
@@ -147,6 +164,13 @@ fn run() -> Result<(), Box<dyn Error>> {
         per_model.push(entry);
     }
 
+    let stack_json = json!({
+        "languages": selection.stack.languages,
+        "frameworks": selection.stack.frameworks,
+        "recommended_skills": selection.stack.recommended_skills,
+        "auto": selection.auto,
+    });
+
     let report = if models.len() == 1 && skill_ids == ["owasp"] {
         let entry = &per_model[0];
         json!({
@@ -154,6 +178,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             "reviewed_commit": commit,
             "reviewed_paths": files.keys().collect::<Vec<_>>(),
             "request_shape": entry["request_shape"],
+            "stack": stack_json,
             "coverage": entry["coverage"],
             "findings": entry["findings"],
         })
@@ -164,6 +189,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             "reviewed_paths": files.keys().collect::<Vec<_>>(),
             "request_shape": per_model[0]["request_shape"],
             "selected_skills": skill_ids,
+            "stack": stack_json,
             "skills": skill_map_from_entry(&per_model[0], &skill_ids)?,
         })
     } else {
@@ -176,6 +202,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             "reviewed_commit": commit,
             "reviewed_paths": files.keys().collect::<Vec<_>>(),
             "selected_skills": skill_ids,
+            "stack": stack_json,
             "per_model": per_model,
             "consensus": build_multi_consensus(&models, &skill_ids, &model_reviews, &provider.skills),
         })
@@ -193,7 +220,7 @@ fn print_help() {
     println!("  AI_REVIEW_MODEL      (default {DEFAULT_MODEL})");
     println!("  AI_REVIEW_MODELS     comma-separated models for a consensus report");
     println!(
-        "  AI_REVIEW_SKILLS     comma-separated skill packs (default owasp; supported: {})",
+        "  AI_REVIEW_SKILLS     comma-separated packs or 'auto' (default owasp; supported: auto, {})",
         CATALOG
             .iter()
             .map(|pack| pack.id)
@@ -283,10 +310,15 @@ impl Provider {
             );
         }
         let models = parse_models(set("AI_REVIEW_MODELS"), set("AI_REVIEW_MODEL"))?;
-        let skills = parse_skills(set("AI_REVIEW_SKILLS"))?;
         let max_tokens = parse_u32(set("AI_REVIEW_MAX_TOKENS"), DEFAULT_MAX_TOKENS, 256, 65_536)?;
         let timeout_secs = parse_u64(set("AI_REVIEW_TIMEOUT_SECS"), DEFAULT_TIMEOUT_SECS, 30, 900)?;
         let forced_request_shape = parse_request_shape(set("AI_REVIEW_REQUEST_SHAPE"))?;
+        let skills = vec![
+            CATALOG
+                .iter()
+                .find(|pack| pack.id == "owasp")
+                .expect("owasp skill pack"),
+        ];
         Ok(Self {
             deepseek_host: host == "api.deepseek.com",
             endpoint: format!("{base}/chat/completions"),
@@ -299,6 +331,11 @@ impl Provider {
             timeout: Duration::from_secs(timeout_secs),
             forced_request_shape,
         })
+    }
+
+    fn set_skills(&mut self, skills: Vec<&'static SkillPack>) {
+        self.prompt = compose_prompt(&skills);
+        self.skills = skills;
     }
 
     fn disable_thinking(&self) -> bool {

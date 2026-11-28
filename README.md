@@ -1,21 +1,102 @@
 # AI Security Review
 
-> **Experimental** — Automated tests pass. Validation with a live model on
-> a private repository is planned. Treat findings as advisory and verify them
-> before acting.
+> **Experimental** — Automated tests pass. Live model checks on a private
+> gateway are working for several providers. Treat findings as **advisory** and
+> verify them before acting.
 
-A Rust CLI for advisory source-code review against the
-[OWASP Web Application Top 10:2025](https://top10.owasp.org/2025/).
-It reads selected files at an exact Git commit, sends their text to an
-OpenAI-compatible chat completions API, and validates a JSON report against the
-supplied paths, line numbers, and OWASP categories. The CLI treats reviewed code
-as data and gives the model zero tools. Use the report to guide human review.
+A Rust CLI for advisory source-code review. It reads selected files at an exact
+Git commit, sends their text to an OpenAI-compatible chat API, and validates a
+JSON report against paths, line numbers, and skill-pack categories (OWASP Web
+Top 10:2025 plus secrets/ASVS/Laravel/Node/Python/LLM/diff packs). The CLI gives
+the model **zero tools** and treats reviewed code as data only.
 
-DeepSeek is the default. You can point the CLI at an approved hosted provider or
-a compatible internal model gateway. A self-hosted runner controls where the CLI
-runs. The model endpoint still receives every selected path and its contents.
-Use the synthetic fixture first and send company source only to a provider
-approved for that repo.
+![Sample CLI report](docs/images/sample-report-terminal.png)
+
+## Why use this
+
+Security review still needs humans. This tool helps when you need:
+
+- **Fast first pass** on changed files before or during PR review
+- **Consistent OWASP / secrets / framework checklists** instead of ad-hoc prompts
+- **Validated JSON** (coverage IDs, line bounds, `needs_validation` facts) so bad
+  model output fails closed instead of looking like a real report
+- **Multi-model consensus** so one chatty model does not dominate triage
+- **Private gateway support** (including LAN HTTP) without giving the model shell,
+  browser, or exploit tools
+
+It is **not** a replacement for SAST, dependency scanning, pen-tests, or owning
+the fix. It is a structured assistant for source-only review.
+
+## How good is it today
+
+On an intentional vulnerable PHP sample (`SQL injection`, missing authz,
+hardcoded key, weak password) reviewed with `owasp,secrets,asvs`:
+
+| Model | Result | Findings | Latency | Notes |
+| --- | --- | --- | --- | --- |
+| `deepseek-flash` | OK | 15 | ~9s | Best default: fast + core issues hit |
+| `deepseek-v4-pro` | OK | 12 | ~15s | Strong second vote for consensus |
+| `google/gemini-3.8-flash` | OK | 12 | ~29s | Solid alternate |
+| `openai/gpt-5.6-sol` | OK* | 6–8 | ~25s | Needs `request_shape=auto` (`user_json`) on some New API gateways |
+| `openai/gpt-5.6-luna` | OK* | 7 | ~20s | Same gateway workaround as sol |
+| `moonshotai/kimi-k3` | OK | 18 | ~78s | Most findings; slower / noisier |
+| `xiaomi/mimo-v2.6-pro` | OK | 17 | ~143s | Thorough but slow |
+| `z-ai/glm-5.3-flash` | Fail often | — | high | Coverage/JSON issues under current schema |
+| `qwen/qwen3.8-max` | Fail often | — | — | Invalid JSON for multi-skill schema |
+
+\*After automatic request-shape fallback.
+
+![Findings by model](docs/images/model-findings.png)
+
+![Speed vs findings](docs/images/model-speed-vs-findings.png)
+
+**Practical recommendation**
+
+```sh
+export AI_REVIEW_MODELS='deepseek-flash,deepseek-v4-pro'
+export AI_REVIEW_SKILLS=auto
+export AI_REVIEW_REQUEST_SHAPE=auto
+```
+
+Use `kimi-k3` or `mimo-v2.6-pro` only when you want a slower, broader second pass.
+More findings ≠ better — triage `source_supported` first, then
+`needs_validation`.
+
+## How to check the result
+
+![How to check results](docs/images/how-to-check-results.png)
+
+1. Run the CLI (or download the Actions artifact `review.json`).
+2. Confirm `reviewed_commit` and `reviewed_paths` match what you intended.
+3. If present, read `stack` (detected languages/frameworks) and `selected_skills`.
+4. For a single model:
+   - `coverage` / `skills.*.coverage` — every category should be labeled
+   - `findings[]` — check `category`, `path`, `line`, `status`, `evidence`
+5. For multi-model consensus:
+   - start with `consensus.findings` where `confidence` is `high`
+   - treat `low` / disputed coverage as leads, not proof
+6. Verify each finding in the real source before changing production code.
+
+Empty `findings` can still be a valid report (for example a docs-only fixture).
+
+## Quick start (local)
+
+```sh
+cargo +1.100.0 build --locked --release --bin ai-security-review
+export AI_REVIEW_API_KEY='...'
+export AI_REVIEW_BASE_URL='http://172.16.1.162:7899/v1'   # or https provider
+export AI_REVIEW_SKILLS=auto
+./target/release/ai-security-review ../my-app "$COMMIT" path/to/File.php > review.json
+```
+
+Offline checks (no API key):
+
+```sh
+cargo +1.100.0 test --locked
+python3 scripts/smoke-test.py target/debug/ai-security-review
+```
+
+See [SKILLS.md](SKILLS.md) for skill packs and auto detection details.
 
 ## GitHub-hosted CI and Docker images
 
@@ -114,7 +195,7 @@ review workflow where available, and use the group along with the
 | `AI_REVIEW_BASE_URL` | `https://api.deepseek.com` | Base URL, for example `https://llm.internal.example/v1` or `http://172.16.1.162:7899/v1`. The CLI appends `/chat/completions`. Use HTTPS, or HTTP on loopback / RFC1918 private IPs. |
 | `AI_REVIEW_MODEL` | `deepseek-flash` | Exact model ID accepted by the endpoint. Ignored when `AI_REVIEW_MODELS` is set. |
 | `AI_REVIEW_MODELS` | unset | Comma-separated model IDs (max 5). Runs each model and emits a consensus report with `per_model` + `consensus`. |
-| `AI_REVIEW_SKILLS` | `owasp` | Comma-separated skill packs: `owasp`, `secrets`, `asvs`, `llm`, `diff`. Single `owasp` keeps the flat report shape. |
+| `AI_REVIEW_SKILLS` | `owasp` | Comma-separated packs (`owasp`, `secrets`, `asvs`, `llm`, `diff`, `laravel`, `node`, `python`) or `auto` to detect language/framework and attach matching packs. Single `owasp` keeps the flat report shape. |
 | `AI_REVIEW_MAX_TOKENS` | `16384` | Completion budget. Raise for reasoning models that otherwise finish with `length`. |
 | `AI_REVIEW_TIMEOUT_SECS` | `180` | Per-request HTTP timeout. |
 | `AI_REVIEW_REQUEST_SHAPE` | `auto` | `auto` tries `system_json` → `user_json` → `system_plain` when a shape is rejected or returns unusable JSON. Force with `system_json`, `user_json`, or `system_plain`. |
@@ -209,8 +290,8 @@ Live local gateway check (fixture + optional consensus / skills):
 export AI_REVIEW_API_KEY='...'
 export AI_REVIEW_BASE_URL='http://172.16.1.162:7899/v1'
 python3 scripts/local-live-test.py \
-  --models deepseek-flash,z-ai/glm-5.3-flash \
-  --skills owasp,secrets,asvs
+  --models deepseek-flash,deepseek-v4-pro \
+  --skills auto
 ```
 
 Manual single-model or consensus runs from the reviewer checkout:
@@ -218,7 +299,8 @@ Manual single-model or consensus runs from the reviewer checkout:
 ```sh
 target/release/ai-security-review . "$(git rev-parse HEAD)" fixtures/policy.txt > review.json
 
-export AI_REVIEW_MODELS='deepseek-flash,z-ai/glm-5.3-flash'
+export AI_REVIEW_MODELS='deepseek-flash,deepseek-v4-pro'
+export AI_REVIEW_SKILLS=auto
 target/release/ai-security-review . "$(git rev-parse HEAD)" fixtures/policy.txt > consensus.json
 ```
 
