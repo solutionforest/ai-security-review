@@ -2,6 +2,7 @@
 /review.json
 /review-*.json
 /review*.err
+/review.sarif
 /summary.json
 /tmp-live-reports/
 /tmp-skills-update/

@@ -4,8 +4,29 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+## 2026-11-29 (v2)
+
+### Added
+- Native Rust subcommands `ai-security-review summary` (writes `summary.json`, optional `--sarif`, `$GITHUB_OUTPUT`, `$GITHUB_STEP_SUMMARY`, `--fail-on-actionable`) and `ai-security-review sarif` (SARIF 2.1.0 output).
+- Parallel multi-model execution via `std::thread::scope`, preserving deterministic model order.
+- Cross-model critic selection (`AI_REVIEW_CRITIC_MODEL`, or automatic 2nd model when `AI_REVIEW_MODELS` has ≥2 models), reported via `critic.cross_model`.
+- Partial-failure tolerance in multi-model runs via `AI_REVIEW_ALLOW_PARTIAL=1` (emits `failed_models` when ≥1 model succeeds).
+- Exact changed line ranges (`changed_lines`) parsed from `git diff -U0` during `--auto-diff` and passed as context to the review prompt.
+- Cross-skill unique-location deduplication (`unique_findings`, `unique_finding_count`, and deduplicated `actionable_count` excluding critic-refuted items).
+- Synthetic benchmark fixture suite under `fixtures/bench/` (4 vulnerable + 2 clean fixtures + `manifest.json`) verified in `cargo test`.
+- Mock SARIF fixture (`docs/examples/mock-review.sarif`).
+
 ### Changed
-- README shows an after-review mock result (`docs/examples/mock-*.json` + screenshot).
+- Refactored monolithic `src/main.rs` into focused Rust modules: `types`, `git`, `provider`, `validate`, `report`, `skills`, `detect`, and `main`.
+- Updated `.github/workflows/ai-security-review.example.yml` and `README.md` to use the single Rust binary for summary + SARIF (no Python required in consumer Actions).
+- Updated `scripts/smoke-test.py` to use `ThreadingHTTPServer` and cover parallel consensus, cross-model critic, partial failure tolerance, and Rust `summary`/`sarif` subcommands.
+- Updated `scripts/local-live-test.py` default models to `deepseek-flash,deepseek-v4-pro`.
+
+### Fixed
+- `reviews_from_entry` now rebuilds single non-OWASP skill entries cleanly (previously only matched `["owasp"]`).
+- `collect_auto_diff` reads each candidate git blob once instead of twice.
+- Critic input caps cleanly at `MAX_FINDINGS` (prioritizing `source_supported`) with `truncated: true` instead of failing on large multi-model outputs.
+- `is_http_allowed_host` now accepts IPv6 loopback `[::1]`.
 
 ## 2026-11-29
 
@@ -17,6 +38,7 @@ All notable changes to this project are documented in this file.
 - Workflow report helper: `scripts/report-summary.py` emits `summary.json`, GitHub Actions job outputs, and step summary text.
 - Example consumer workflow: `.github/workflows/ai-security-review.example.yml` (artifact + follow-up triage job).
 - Generated human-review notes: `src/skills/upstream-stack-hints.md`.
+- After-review mock demo in `README.md` (`docs/examples/mock-*.json` + screenshot).
 
 ### Changed
 - Stronger source-only triage in `common.md` (pre-emit critic axes, evidence bar, control-class remediations).

@@ -1,6 +1,21 @@
-use super::*;
-use serde_json::Value;
-use skills::CATALOG;
+use crate::detect::detect_stack;
+use crate::git::{collect_auto_diff, collect_source, git_read, parse_unified_diff_hunks};
+use crate::provider::{Provider, request_shapes_to_try, select_critic_model};
+use crate::report::{
+    build_consensus, build_sarif, build_summary, build_unique_locations, reviews_from_entry,
+};
+use crate::skills::{CATALOG, SkillPack, compose_prompt, compose_prompt_with_diff, resolve_skills};
+use crate::types::{
+    CriticVerdict, DEFAULT_MAX_TOKENS, LineRange, MAX_SOURCE_BYTES, RequestShape, Review,
+    SkillReviews,
+};
+use crate::validate::{parse_critic, parse_review};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::error::Error;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::Duration;
 
 fn owasp_pack() -> &'static SkillPack {
     CATALOG.iter().find(|pack| pack.id == "owasp").unwrap()
@@ -139,6 +154,23 @@ fn accepts_multi_skill_report() {
 }
 
 #[test]
+fn rebuilds_single_non_owasp_skill_from_model_entry() {
+    let entry = json!({
+        "model": "deepseek-flash",
+        "coverage": {
+            "SEC01": "reviewed",
+            "SEC02": "not_applicable",
+            "SEC03": "not_applicable",
+            "SEC04": "not_applicable",
+            "SEC05": "not_applicable"
+        },
+        "findings": []
+    });
+    let rebuilt = reviews_from_entry(&entry, &["secrets".into()]).unwrap();
+    assert!(matches!(rebuilt, SkillReviews::Single(_)));
+}
+
+#[test]
 fn builds_multi_model_consensus() {
     let (review, _) = fixture();
     let mut other = review.clone();
@@ -147,7 +179,7 @@ fn builds_multi_model_consensus() {
     let left: Review = serde_json::from_value(review).unwrap();
     let right: Review = serde_json::from_value(other).unwrap();
     let consensus = build_consensus(
-        &["deepseek-flash".into(), "z-ai/glm-5.3-flash".into()],
+        &["deepseek-flash".into(), "deepseek-v4-pro".into()],
         &[left, right],
         owasp_pack(),
     );
@@ -165,8 +197,9 @@ fn reads_committed_source_and_rejects_unscoped_inputs() {
     let repo = env!("CARGO_MANIFEST_DIR");
     let head = git_read(repo, &["rev-parse", "HEAD"], 65).unwrap();
     let sha = std::str::from_utf8(&head).unwrap().trim();
-    let files = collect_source(repo, sha, &["README.md".into()]).unwrap();
-    assert!(!files["README.md"].is_empty());
+    let collected = collect_source(repo, sha, &["README.md".into()]).unwrap();
+    assert!(!collected.files["README.md"].is_empty());
+    assert!(collected.changed_lines.is_empty());
     for invalid in ["../README.md", "missing-file", "/README.md"] {
         assert!(collect_source(repo, sha, &[invalid.into()]).is_err());
     }
@@ -176,7 +209,35 @@ fn reads_committed_source_and_rejects_unscoped_inputs() {
 }
 
 #[test]
-fn auto_diff_selects_changed_source_files() {
+fn parses_unified_diff_hunks_and_merges_adjacent_ranges() {
+    let diff = "\
+diff --git a/src/auth.rs b/src/auth.rs
+--- a/src/auth.rs
++++ b/src/auth.rs
+@@ -1,0 +2,3 @@
++line2
++line3
++line4
+@@ -10 +5,2 @@
++line5
++line6
+@@ -20 +20 @@
++line20
+";
+    let ranges = parse_unified_diff_hunks(diff);
+    assert_eq!(
+        ranges["src/auth.rs"],
+        vec![
+            LineRange { start: 2, end: 6 },
+            LineRange { start: 20, end: 20 }
+        ]
+    );
+    let prompt = compose_prompt_with_diff(&[owasp_pack()], &ranges);
+    assert!(prompt.contains("src/auth.rs: 2-6, 20"));
+}
+
+#[test]
+fn auto_diff_selects_changed_source_files_and_line_ranges() {
     let dir = std::env::temp_dir().join(format!("ai-review-autodiff-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("src")).unwrap();
@@ -207,7 +268,11 @@ fn auto_diff_selects_changed_source_files() {
         .unwrap()
         .trim()
         .to_owned();
-    std::fs::write(dir.join("src/auth.rs"), "fn login() { todo!() }\n").unwrap();
+    std::fs::write(
+        dir.join("src/auth.rs"),
+        "fn login() {\n    let ok = true;\n}\n",
+    )
+    .unwrap();
     std::fs::write(dir.join("src/util.rs"), "fn helper() {}\n").unwrap();
     git(&["add", "."]);
     git(&["commit", "-q", "-m", "change"]);
@@ -215,10 +280,11 @@ fn auto_diff_selects_changed_source_files() {
         .unwrap()
         .trim()
         .to_owned();
-    let files = collect_auto_diff(repo, &head, &base).unwrap();
-    assert!(files.contains_key("src/auth.rs"));
-    assert!(files.contains_key("src/util.rs"));
-    assert!(!files.contains_key("README.md"));
+    let collected = collect_auto_diff(repo, &head, &base).unwrap();
+    assert!(collected.files.contains_key("src/auth.rs"));
+    assert!(collected.files.contains_key("src/util.rs"));
+    assert!(!collected.files.contains_key("README.md"));
+    assert!(!collected.changed_lines["src/auth.rs"].is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -283,6 +349,8 @@ fn defaults_to_deepseek_and_keeps_the_legacy_key_name() {
     assert_eq!(deepseek.model, "deepseek-flash");
     assert_eq!(deepseek.skills.len(), 1);
     assert_eq!(deepseek.skills[0].id, "owasp");
+    assert!(!deepseek.critic);
+    assert!(!deepseek.allow_partial);
     let body = deepseek
         .body_with_shape(&BTreeMap::new(), RequestShape::SystemJson)
         .unwrap();
@@ -293,6 +361,37 @@ fn defaults_to_deepseek_and_keeps_the_legacy_key_name() {
 }
 
 #[test]
+fn selects_cross_model_critic_automatically_and_by_override() {
+    let multi = provider(&[
+        ("AI_REVIEW_API_KEY", "k"),
+        ("AI_REVIEW_MODELS", "deepseek-flash,deepseek-v4-pro"),
+        ("AI_REVIEW_CRITIC", "1"),
+    ])
+    .unwrap();
+    assert!(multi.critic);
+    let (model, cross) =
+        select_critic_model(&multi, &["deepseek-flash".into(), "deepseek-v4-pro".into()]);
+    assert_eq!(model, "deepseek-v4-pro");
+    assert!(cross);
+
+    let override_critic = provider(&[
+        ("AI_REVIEW_API_KEY", "k"),
+        ("AI_REVIEW_MODEL", "deepseek-flash"),
+        ("AI_REVIEW_CRITIC", "true"),
+        ("AI_REVIEW_CRITIC_MODEL", "deepseek-v4-pro"),
+    ])
+    .unwrap();
+    let (model, cross) = select_critic_model(&override_critic, &["deepseek-flash".into()]);
+    assert_eq!(model, "deepseek-v4-pro");
+    assert!(cross);
+
+    let single = provider(&[("AI_REVIEW_API_KEY", "k"), ("AI_REVIEW_CRITIC", "1")]).unwrap();
+    let (model, cross) = select_critic_model(&single, &["deepseek-flash".into()]);
+    assert_eq!(model, "deepseek-flash");
+    assert!(!cross);
+}
+
+#[test]
 fn accepts_any_openai_compatible_host_and_model() {
     let openai = provider(&[
         ("AI_REVIEW_API_KEY", "new"),
@@ -300,9 +399,11 @@ fn accepts_any_openai_compatible_host_and_model() {
         ("AI_REVIEW_BASE_URL", "https://api.openai.com/v1/"),
         ("AI_REVIEW_MODEL", "gpt-5-mini"),
         ("AI_REVIEW_MAX_TOKENS", "8192"),
+        ("AI_REVIEW_ALLOW_PARTIAL", "1"),
     ])
     .unwrap();
     assert_eq!(openai.key, "new");
+    assert!(openai.allow_partial);
     assert_eq!(
         openai.endpoint,
         "https://api.openai.com/v1/chat/completions"
@@ -313,12 +414,21 @@ fn accepts_any_openai_compatible_host_and_model() {
     assert_eq!(body["model"], "gpt-5-mini");
     assert_eq!(body["max_tokens"], 8192);
     assert!(body.get("thinking").is_none());
+
     let local = provider(&[
         ("AI_REVIEW_API_KEY", "k"),
         ("AI_REVIEW_BASE_URL", "http://localhost:8000/v1"),
     ])
     .unwrap();
     assert_eq!(local.endpoint, "http://localhost:8000/v1/chat/completions");
+
+    let ipv6_local = provider(&[
+        ("AI_REVIEW_API_KEY", "k"),
+        ("AI_REVIEW_BASE_URL", "http://[::1]:8000/v1"),
+    ])
+    .unwrap();
+    assert_eq!(ipv6_local.endpoint, "http://[::1]:8000/v1/chat/completions");
+
     let private = provider(&[
         ("AI_REVIEW_API_KEY", "k"),
         ("AI_REVIEW_BASE_URL", "http://172.16.1.162:7899/v1"),
@@ -339,15 +449,12 @@ fn accepts_any_openai_compatible_host_and_model() {
 fn parses_multi_model_and_resolves_auto_skills() {
     let multi = provider(&[
         ("AI_REVIEW_API_KEY", "k"),
-        ("AI_REVIEW_MODELS", "deepseek-flash, z-ai/glm-5.3-flash"),
+        ("AI_REVIEW_MODELS", "deepseek-flash, deepseek-v4-pro"),
     ])
     .unwrap();
     assert_eq!(
         multi.models,
-        vec![
-            "deepseek-flash".to_string(),
-            "z-ai/glm-5.3-flash".to_string()
-        ]
+        vec!["deepseek-flash".to_string(), "deepseek-v4-pro".to_string()]
     );
     assert!(
         provider(&[
@@ -369,7 +476,7 @@ fn parses_multi_model_and_resolves_auto_skills() {
     assert!(auto.skills.iter().any(|pack| pack.id == "secrets"));
 
     let mut provider_with_skills = provider(&[("AI_REVIEW_API_KEY", "k")]).unwrap();
-    provider_with_skills.set_skills(auto.skills.clone());
+    provider_with_skills.set_skills_with_diff(auto.skills.clone(), &BTreeMap::new());
     assert!(provider_with_skills.prompt.contains("Skill pack: laravel"));
 
     let merged = resolve_skills(Some("owasp,auto".into()), &laravel_files, true).unwrap();
@@ -486,6 +593,107 @@ fn parses_and_validates_critic_reviews() {
 }
 
 #[test]
+fn deduplicates_locations_summarizes_and_emits_sarif() {
+    let report = json!({
+        "model": "deepseek-flash",
+        "reviewed_commit": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+        "reviewed_paths": ["app/Http/Controllers/ProfileController.php"],
+        "selected_skills": ["owasp", "controls", "laravel"],
+        "skills": {
+            "owasp": {
+                "coverage": {},
+                "findings": [
+                    {
+                        "category": "A01:2025",
+                        "path": "app/Http/Controllers/ProfileController.php",
+                        "line": 42,
+                        "status": "source_supported",
+                        "evidence": "Missing authorize().",
+                        "impact": "IDOR.",
+                        "remediation": "Add policy check.",
+                        "missing_fact": null
+                    },
+                    {
+                        "category": "A05:2025",
+                        "path": "app/Http/Controllers/ProfileController.php",
+                        "line": 58,
+                        "status": "source_supported",
+                        "evidence": "Refuted candidate.",
+                        "impact": "None.",
+                        "remediation": "None.",
+                        "missing_fact": null
+                    }
+                ]
+            },
+            "controls": {
+                "coverage": {},
+                "findings": [
+                    {
+                        "category": "CTL01",
+                        "path": "app/Http/Controllers/ProfileController.php",
+                        "line": 43,
+                        "status": "source_supported",
+                        "evidence": "Object-level authz missing.",
+                        "impact": "IDOR.",
+                        "remediation": "Add ownership check.",
+                        "missing_fact": null
+                    }
+                ]
+            },
+            "laravel": {
+                "coverage": {},
+                "findings": []
+            }
+        },
+        "critic": {
+            "status": "ok",
+            "reviews": [
+                {
+                    "skill": "owasp",
+                    "category": "A01:2025",
+                    "path": "app/Http/Controllers/ProfileController.php",
+                    "line": 42,
+                    "verdict": "sound",
+                    "severity_adjust": "same",
+                    "missing_evidence": null,
+                    "note": "Confirmed."
+                },
+                {
+                    "skill": "owasp",
+                    "category": "A05:2025",
+                    "path": "app/Http/Controllers/ProfileController.php",
+                    "line": 58,
+                    "verdict": "refuted",
+                    "severity_adjust": "lower",
+                    "missing_evidence": null,
+                    "note": "Already parameterized."
+                }
+            ]
+        }
+    });
+
+    let unique = build_unique_locations(&report);
+    assert_eq!(unique.len(), 2);
+    assert_eq!(unique[0].line, 42);
+    assert!(unique[0].skills.contains("owasp"));
+    assert!(unique[0].skills.contains("controls"));
+    assert!(unique[1].is_refuted());
+
+    let summary = build_summary(&report);
+    assert_eq!(summary["finding_count"], 3);
+    assert_eq!(summary["unique_finding_count"], 2);
+    assert_eq!(summary["actionable_count"], 1);
+    assert_eq!(summary["has_actionable"], true);
+
+    let sarif = build_sarif(&report);
+    assert_eq!(sarif["version"], "2.1.0");
+    let results = sarif["runs"][0]["results"].as_array().unwrap();
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0]["level"], "error");
+    assert_eq!(results[1]["level"], "note");
+}
+
+#[test]
 fn compose_prompt_includes_controls_and_critic_rules() {
     let controls = CATALOG.iter().find(|pack| pack.id == "controls").unwrap();
     let prompt = compose_prompt(&[controls]);
@@ -494,6 +702,40 @@ fn compose_prompt_includes_controls_and_critic_rules() {
     assert!(prompt.contains("Skill pack: controls"));
     let graphql = CATALOG.iter().find(|pack| pack.id == "graphql").unwrap();
     assert!(compose_prompt(&[graphql]).contains("GQL01"));
+}
+
+#[test]
+fn bench_fixtures_route_to_expected_stacks_and_skills() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let manifest_raw = std::fs::read_to_string(root.join("fixtures/bench/manifest.json")).unwrap();
+    let manifest: Value = serde_json::from_str(&manifest_raw).unwrap();
+    for case in manifest["cases"].as_array().unwrap() {
+        let rel = case["path"].as_str().unwrap();
+        let source = std::fs::read_to_string(root.join(rel)).unwrap();
+        let files = BTreeMap::from([(rel.to_owned(), source)]);
+        let stack = detect_stack(&files);
+        for lang in case["expected_languages"].as_array().unwrap() {
+            assert!(
+                stack.languages.iter().any(|l| l == lang.as_str().unwrap()),
+                "{rel}: missing language {lang}"
+            );
+        }
+        for fw in case["expected_frameworks"].as_array().unwrap() {
+            assert!(
+                stack.frameworks.iter().any(|f| f == fw.as_str().unwrap()),
+                "{rel}: missing framework {fw}"
+            );
+        }
+        for skill in case["expected_skills"].as_array().unwrap() {
+            assert!(
+                stack
+                    .recommended_skills
+                    .iter()
+                    .any(|s| s == skill.as_str().unwrap()),
+                "{rel}: missing recommended skill {skill}"
+            );
+        }
+    }
 }
 
 #[test]

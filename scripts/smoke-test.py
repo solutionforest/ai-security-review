@@ -1,11 +1,12 @@
 """Run the CLI with the synthetic fixture and a local model API stub."""
 
 import argparse
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 from threading import Thread
 
 
@@ -13,8 +14,21 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = "fixtures/policy.txt"
 MODEL = "synthetic-smoke-test"
 SECOND_MODEL = "synthetic-smoke-test-b"
+FLAKY_MODEL = "synthetic-smoke-test-flaky"
 CATEGORIES = {f"A{index:02}:2025" for index in range(1, 11)}
 SECRET_CATEGORIES = {f"SEC0{index}" for index in range(1, 6)}
+
+CLEAR_ENV_KEYS = (
+    "AI_REVIEW_MODELS",
+    "AI_REVIEW_SKILLS",
+    "AI_REVIEW_REQUEST_SHAPE",
+    "AI_REVIEW_MAX_TOKENS",
+    "AI_REVIEW_TIMEOUT_SECS",
+    "AI_REVIEW_MODEL",
+    "AI_REVIEW_CRITIC",
+    "AI_REVIEW_CRITIC_MODEL",
+    "AI_REVIEW_ALLOW_PARTIAL",
+)
 
 
 def owasp_report(findings=None, a02="reviewed"):
@@ -38,19 +52,51 @@ class MockModelAPI(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         prompt = body["messages"][0]["content"]
         model = body.get("model")
+
         if (
             self.path != "/v1/chat/completions"
             or self.headers.get("Authorization") != "Bearer synthetic-token"
-            or model not in {MODEL, SECOND_MODEL}
             or body.get("response_format") != {"type": "json_object"}
             or "tools" in body
-            or "OWASP Web Application Top 10:2025" not in prompt
+        ):
+            self.send_error(400, "Unexpected synthetic review request")
+            return
+
+        if model == FLAKY_MODEL:
+            self.send_error(500, "Synthetic upstream failure")
+            return
+
+        if model not in {MODEL, SECOND_MODEL}:
+            self.send_error(400, f"Unexpected model {model}")
+            return
+
+        # Handle critic second-pass requests.
+        if "You are a skeptical source-only critic." in prompt:
+            payload = json.loads(body["messages"][1]["content"])
+            reviews = [
+                {
+                    "skill": item["skill"],
+                    "category": item["category"],
+                    "path": item["path"],
+                    "line": item["line"],
+                    "verdict": "overstated",
+                    "severity_adjust": "lower",
+                    "missing_evidence": "Upstream auth middleware check.",
+                    "note": "Needs runtime context before confirming.",
+                }
+                for item in payload["findings"]
+            ]
+            self._send_json({"reviews": reviews}, "stop")
+            return
+
+        if (
+            "OWASP Web Application Top 10:2025" not in prompt
             or "Identify the trust boundary" not in prompt
             or "Use needs_validation when a specific missing fact" not in prompt
             or "Prefer this over not_applicable when unsure" not in prompt
             or list(json.loads(body["messages"][1]["content"])) != [FIXTURE]
         ):
-            self.send_error(400, "Unexpected synthetic review request")
+            self.send_error(400, "Unexpected synthetic review prompt or payload")
             return
 
         multi_skills = "Selected skill packs: owasp, secrets" in prompt
@@ -97,6 +143,9 @@ class MockModelAPI(BaseHTTPRequestHandler):
             report = owasp_report()
             finish_reason = "stop"
 
+        self._send_json(report, finish_reason)
+
+    def _send_json(self, report, finish_reason):
         payload = json.dumps({
             "choices": [{"finish_reason": finish_reason, "message": {"content": json.dumps(report)}}]
         }).encode()
@@ -107,17 +156,9 @@ class MockModelAPI(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
 
-def run_review(command_prefix, settings, args, timeout=45):
+def run_cli(command_prefix, settings, args, timeout=45, expected_exit=0):
     env = {**os.environ, **settings}
-    # Ignore leftover live-test overrides from the developer shell.
-    for key in (
-        "AI_REVIEW_MODELS",
-        "AI_REVIEW_SKILLS",
-        "AI_REVIEW_REQUEST_SHAPE",
-        "AI_REVIEW_MAX_TOKENS",
-        "AI_REVIEW_TIMEOUT_SECS",
-        "AI_REVIEW_MODEL",
-    ):
+    for key in CLEAR_ENV_KEYS:
         env.pop(key, None)
     env.update(settings)
     result = subprocess.run(
@@ -128,9 +169,16 @@ def run_review(command_prefix, settings, args, timeout=45):
         text=True,
         timeout=timeout,
     )
-    if result.returncode:
-        raise SystemExit(result.stderr.strip() or f"Reviewer exited {result.returncode}")
-    return json.loads(result.stdout)
+    if result.returncode != expected_exit:
+        raise SystemExit(
+            f"Expected exit {expected_exit}, got {result.returncode}: "
+            f"{result.stderr.strip() or result.stdout.strip()}"
+        )
+    return result.stdout
+
+
+def run_review(command_prefix, settings, args, timeout=45):
+    return json.loads(run_cli(command_prefix, settings, args, timeout=timeout))
 
 
 def main():
@@ -141,7 +189,7 @@ def main():
     args = parser.parse_args()
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
 
-    with HTTPServer(("127.0.0.1", 0), MockModelAPI) as server:
+    with ThreadingHTTPServer(("127.0.0.1", 0), MockModelAPI) as server:
         base_settings = {
             "AI_REVIEW_API_KEY": "synthetic-token",
             "AI_REVIEW_BASE_URL": f"http://127.0.0.1:{server.server_port}/v1",
@@ -152,12 +200,14 @@ def main():
             if args.image:
                 image = args.image
 
-                def prefix_for(extra_env):
+                def prefix_for(extra_env, rw_mount=None):
                     command = [
                         "docker", "run", "--rm", "--network", "host",
                         "--user", f"{os.getuid()}:{os.getgid()}",
                         "--volume", f"{ROOT}:/work:ro",
                     ]
+                    if rw_mount is not None:
+                        command.extend(["--volume", f"{rw_mount}:{rw_mount}:rw"])
                     for key, value in {**base_settings, **extra_env}.items():
                         command.extend(["--env", f"{key}={value}"])
                     command.append(image)
@@ -165,9 +215,10 @@ def main():
             else:
                 binary = str(args.binary.resolve())
 
-                def prefix_for(_extra_env):
+                def prefix_for(_extra_env, rw_mount=None):
                     return [binary]
 
+            # 1. Single-model flat OWASP report
             single = run_review(
                 prefix_for({"AI_REVIEW_MODEL": MODEL}),
                 {**base_settings, "AI_REVIEW_MODEL": MODEL},
@@ -182,9 +233,17 @@ def main():
             ):
                 raise SystemExit("Unexpected synthetic single-model review report")
 
+            # 2. Parallel multi-model consensus + cross-model critic
             multi = run_review(
-                prefix_for({"AI_REVIEW_MODELS": f"{MODEL},{SECOND_MODEL}"}),
-                {**base_settings, "AI_REVIEW_MODELS": f"{MODEL},{SECOND_MODEL}"},
+                prefix_for({
+                    "AI_REVIEW_MODELS": f"{MODEL},{SECOND_MODEL}",
+                    "AI_REVIEW_CRITIC": "1",
+                }),
+                {
+                    **base_settings,
+                    "AI_REVIEW_MODELS": f"{MODEL},{SECOND_MODEL}",
+                    "AI_REVIEW_CRITIC": "1",
+                },
                 [".", sha, FIXTURE],
             )
             if (
@@ -194,9 +253,35 @@ def main():
                 or "consensus" not in multi
                 or multi["consensus"]["coverage"]["A02:2025"]["agreement"] != "disputed"
                 or multi["consensus"]["findings"][0]["confidence"] != "low"
+                or multi["critic"]["status"] != "ok"
+                or multi["critic"]["model"] != SECOND_MODEL
+                or multi["critic"]["cross_model"] is not True
+                or multi["critic"]["reviews"][0]["verdict"] != "overstated"
+                or len(multi.get("unique_findings", [])) != 1
             ):
-                raise SystemExit("Unexpected synthetic multi-model consensus report")
+                raise SystemExit("Unexpected synthetic multi-model consensus/critic report")
 
+            # 3. Partial-failure tolerance when one model returns HTTP 500
+            partial = run_review(
+                prefix_for({
+                    "AI_REVIEW_MODELS": f"{MODEL},{FLAKY_MODEL}",
+                    "AI_REVIEW_ALLOW_PARTIAL": "1",
+                }),
+                {
+                    **base_settings,
+                    "AI_REVIEW_MODELS": f"{MODEL},{FLAKY_MODEL}",
+                    "AI_REVIEW_ALLOW_PARTIAL": "1",
+                },
+                [".", sha, FIXTURE],
+            )
+            if (
+                partial.get("models") != [MODEL]
+                or len(partial.get("failed_models", [])) != 1
+                or partial["failed_models"][0]["model"] != FLAKY_MODEL
+            ):
+                raise SystemExit("Unexpected synthetic partial-failure report")
+
+            # 4. Multi-skill review
             skills = run_review(
                 prefix_for({
                     "AI_REVIEW_MODEL": MODEL,
@@ -216,6 +301,48 @@ def main():
                 or set(skills["skills"]["secrets"]["coverage"]) != SECRET_CATEGORIES
             ):
                 raise SystemExit("Unexpected synthetic multi-skill review report")
+
+            # 5. Rust summary + SARIF subcommands (incl. GitHub output & step summary)
+            with tempfile.TemporaryDirectory() as td:
+                td_path = Path(td)
+                report_path = td_path / "review.json"
+                summary_path = td_path / "summary.json"
+                sarif_path = td_path / "review.sarif"
+                gh_output = td_path / "github_output.txt"
+                gh_summary = td_path / "github_step_summary.md"
+                report_path.write_text(json.dumps(multi), encoding="utf-8")
+
+                summary_env = {
+                    "GITHUB_OUTPUT": str(gh_output),
+                    "GITHUB_STEP_SUMMARY": str(gh_summary),
+                }
+                summary_out = json.loads(
+                    run_cli(
+                        prefix_for(summary_env, rw_mount=td_path),
+                        summary_env,
+                        [
+                            "summary",
+                            str(report_path),
+                            "--out",
+                            str(summary_path),
+                            "--sarif",
+                            str(sarif_path),
+                            "--github-output",
+                            "--step-summary",
+                        ],
+                    )
+                )
+                sarif = json.loads(sarif_path.read_text(encoding="utf-8"))
+                if (
+                    summary_out["finding_count"] != 1
+                    or summary_out["unique_finding_count"] != 1
+                    or summary_out["critic_counts"]["overstated"] != 1
+                    or sarif["version"] != "2.1.0"
+                    or len(sarif["runs"][0]["results"]) != 1
+                    or "finding_count=1" not in gh_output.read_text(encoding="utf-8")
+                    or "## AI security review summary" not in gh_summary.read_text(encoding="utf-8")
+                ):
+                    raise SystemExit("Unexpected Rust summary/SARIF output")
         finally:
             server.shutdown()
             worker.join()

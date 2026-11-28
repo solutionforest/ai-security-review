@@ -1,10 +1,26 @@
 {
+  "actionable_count": 1,
+  "consensus_high_count": 0,
+  "consensus_low_count": 0,
+  "consensus_medium_count": 0,
+  "critic_counts": {
+    "overstated": 1,
+    "refuted": 0,
+    "sound": 3,
+    "unsafe_to_report": 0
+  },
+  "critic_status": "ok",
+  "failed_model_count": 0,
+  "finding_count": 4,
+  "has_actionable": true,
+  "has_findings": true,
+  "models": [
+    "deepseek-flash"
+  ],
+  "needs_validation_count": 1,
   "reviewed_commit": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
   "reviewed_paths": [
     "app/Http/Controllers/ProfileController.php"
-  ],
-  "models": [
-    "deepseek-flash"
   ],
   "selected_skills": [
     "owasp",
@@ -12,20 +28,6 @@
     "controls",
     "laravel"
   ],
-  "finding_count": 4,
   "source_supported_count": 3,
-  "needs_validation_count": 1,
-  "consensus_high_count": 0,
-  "consensus_medium_count": 0,
-  "consensus_low_count": 0,
-  "critic_status": "ok",
-  "critic_counts": {
-    "sound": 3,
-    "overstated": 1,
-    "unsafe_to_report": 0,
-    "refuted": 0
-  },
-  "actionable_count": 3,
-  "has_findings": true,
-  "has_actionable": true
+  "unique_finding_count": 2
 }

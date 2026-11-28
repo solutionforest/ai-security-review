@@ -1,4 +1,5 @@
 use crate::detect::{StackProfile, detect_stack};
+use crate::types::LineRange;
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 
@@ -186,6 +187,13 @@ pub fn resolve_skills(
 }
 
 pub fn compose_prompt(skills: &[&SkillPack]) -> String {
+    compose_prompt_with_diff(skills, &BTreeMap::new())
+}
+
+pub fn compose_prompt_with_diff(
+    skills: &[&SkillPack],
+    changed_lines: &BTreeMap<String, Vec<LineRange>>,
+) -> String {
     let mut prompt = String::from(COMMON);
     prompt.push_str("\n\nSelected skill packs: ");
     prompt.push_str(
@@ -200,6 +208,19 @@ pub fn compose_prompt(skills: &[&SkillPack]) -> String {
         prompt.push('\n');
         prompt.push_str(pack.body);
         prompt.push('\n');
+    }
+    if !changed_lines.is_empty() {
+        prompt.push_str(
+            "\nChanged line ranges in this diff (1-based; prioritize issues introduced or exposed by these lines):\n",
+        );
+        for (path, ranges) in changed_lines {
+            let formatted = ranges
+                .iter()
+                .map(LineRange::format)
+                .collect::<Vec<_>>()
+                .join(", ");
+            prompt.push_str(&format!("- {path}: {formatted}\n"));
+        }
     }
     if skills.len() == 1 {
         prompt.push_str(

@@ -1,0 +1,53 @@
+{
+  "note": "Synthetic benchmark fixtures for validating stack detection, skill routing, and true-positive vs false-positive behavior.",
+  "cases": [
+    {
+      "path": "fixtures/bench/vuln_laravel.php",
+      "kind": "vulnerable",
+      "expected_languages": ["php"],
+      "expected_frameworks": ["laravel"],
+      "expected_skills": ["owasp", "secrets", "laravel", "controls"],
+      "expected_themes": ["missing_authz", "mass_assignment", "sql_injection"]
+    },
+    {
+      "path": "fixtures/bench/vuln_node.ts",
+      "kind": "vulnerable",
+      "expected_languages": ["typescript"],
+      "expected_frameworks": ["node"],
+      "expected_skills": ["owasp", "secrets", "node", "controls"],
+      "expected_themes": ["missing_authz", "ssrf", "prototype_pollution"]
+    },
+    {
+      "path": "fixtures/bench/vuln_python.py",
+      "kind": "vulnerable",
+      "expected_languages": ["python"],
+      "expected_frameworks": ["python"],
+      "expected_skills": ["owasp", "secrets", "python", "controls"],
+      "expected_themes": ["sql_injection", "unsafe_yaml_deserialization"]
+    },
+    {
+      "path": "fixtures/bench/vuln_graphql.ts",
+      "kind": "vulnerable",
+      "expected_languages": ["typescript"],
+      "expected_frameworks": ["graphql"],
+      "expected_skills": ["owasp", "secrets", "graphql", "controls"],
+      "expected_themes": ["missing_resolver_authz", "sensitive_field_exposure", "unbounded_list"]
+    },
+    {
+      "path": "fixtures/bench/clean_laravel.php",
+      "kind": "clean",
+      "expected_languages": ["php"],
+      "expected_frameworks": ["laravel"],
+      "expected_skills": ["owasp", "secrets", "laravel", "controls"],
+      "expected_themes": []
+    },
+    {
+      "path": "fixtures/bench/clean_node.ts",
+      "kind": "clean",
+      "expected_languages": ["typescript"],
+      "expected_frameworks": ["node"],
+      "expected_skills": ["owasp", "secrets", "node", "controls"],
+      "expected_themes": []
+    }
+  ]
+}

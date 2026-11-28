@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "runs": [
+    {
+      "results": [
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app/Http/Controllers/ProfileController.php"
+                },
+                "region": {
+                  "startLine": 42
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "Object fetch uses a client-supplied id without an ownership check in the same method. Impact: Cross-user profile reads if the route is reachable. Remediation: Enforce object-level authorization after resolving the record."
+          },
+          "properties": {
+            "advisory": true,
+            "categories": [
+              "A01:2025",
+              "CTL01",
+              "LAR02"
+            ],
+            "critic_verdicts": [
+              "sound"
+            ],
+            "models": [
+              "deepseek-flash"
+            ],
+            "skills": [
+              "controls",
+              "laravel",
+              "owasp"
+            ],
+            "status": "source_supported"
+          },
+          "ruleId": "A01:2025"
+        },
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app/Http/Controllers/ProfileController.php"
+                },
+                "region": {
+                  "startLine": 58
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "A whereRaw fragment concatenates a request filter; parameterization is not visible in this snippet. Impact: If the value is attacker-controlled and unparameterized, SQL injection is possible. Remediation: Use bound parameters or the query builder where() API instead of string concatenation. Missing fact: Whether $filter is validated/allowlisted before reaching whereRaw."
+          },
+          "properties": {
+            "advisory": true,
+            "categories": [
+              "A05:2025"
+            ],
+            "critic_verdicts": [
+              "overstated"
+            ],
+            "models": [
+              "deepseek-flash"
+            ],
+            "skills": [
+              "owasp"
+            ],
+            "status": "needs_validation"
+          },
+          "ruleId": "A05:2025"
+        }
+      ],
+      "tool": {
+        "driver": {
+          "informationUri": "https://github.com/solutionforest/ai-security-review",
+          "name": "ai-security-review",
+          "rules": [
+            {
+              "id": "A01:2025",
+              "name": "A01:2025",
+              "properties": {
+                "tags": [
+                  "security",
+                  "advisory"
+                ]
+              },
+              "shortDescription": {
+                "text": "Advisory security review category A01:2025"
+              }
+            },
+            {
+              "id": "A05:2025",
+              "name": "A05:2025",
+              "properties": {
+                "tags": [
+                  "security",
+                  "advisory"
+                ]
+              },
+              "shortDescription": {
+                "text": "Advisory security review category A05:2025"
+              }
+            }
+          ],
+          "version": "0.1.0"
+        }
+      }
+    }
+  ],
+  "version": "2.1.0"
+}

@@ -20,7 +20,7 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_MODELS = "deepseek-flash,z-ai/glm-5.3-flash"
+DEFAULT_MODELS = "deepseek-flash,deepseek-v4-pro"
 FIXTURE = "fixtures/policy.txt"
 
 

@@ -86,19 +86,23 @@ Empty `findings` can still be a valid report (for example a docs-only fixture).
 ## After review: result demo (mock)
 
 Illustrative output only — not a live run. Full fixtures:
-[`docs/examples/mock-review.json`](docs/examples/mock-review.json) and
-[`docs/examples/mock-summary.json`](docs/examples/mock-summary.json).
+[`docs/examples/mock-review.json`](docs/examples/mock-review.json),
+[`docs/examples/mock-summary.json`](docs/examples/mock-summary.json), and
+[`docs/examples/mock-review.sarif`](docs/examples/mock-review.sarif).
 
 ![Mock review.json and summary.json](docs/images/mock-review-result.jpg)
 
 After the CLI finishes, you typically have:
 
-1. **`review.json`** — validated model report (skills, findings, optional `critic`)
+1. **`review.json`** — validated model report (skills, findings, `unique_findings`, optional `critic`)
 2. **`summary.json`** — compact counts for Actions job outputs / later steps
+3. **`review.sarif`** — SARIF 2.1.0 for GitHub Code Scanning / PR annotations
+
+All three come from the single Rust binary (no Python needed in workflows):
 
 ```sh
 ./target/release/ai-security-review ../my-app "$COMMIT" app/Http/Controllers/ProfileController.php > review.json
-python3 scripts/report-summary.py review.json --out summary.json
+./target/release/ai-security-review summary review.json --out summary.json --sarif review.sarif
 ```
 
 **`summary.json` (mock)**
@@ -107,8 +111,10 @@ python3 scripts/report-summary.py review.json --out summary.json
 {
   "reviewed_commit": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
   "models": ["deepseek-flash"],
+  "failed_model_count": 0,
   "selected_skills": ["owasp", "secrets", "controls", "laravel"],
   "finding_count": 4,
+  "unique_finding_count": 2,
   "source_supported_count": 3,
   "needs_validation_count": 1,
   "critic_status": "ok",
@@ -118,7 +124,7 @@ python3 scripts/report-summary.py review.json --out summary.json
     "unsafe_to_report": 0,
     "refuted": 0
   },
-  "actionable_count": 3,
+  "actionable_count": 1,
   "has_findings": true,
   "has_actionable": true
 }
@@ -305,9 +311,11 @@ review workflow where available, and use the group along with the
 | `AI_REVIEW_API_KEY` | Required | Bearer token. The CLI also accepts `DEEPSEEK_API_KEY` as a legacy fallback. The workflow below uses the primary name. |
 | `AI_REVIEW_BASE_URL` | `https://api.deepseek.com` | Base URL, for example `https://llm.internal.example/v1` or `http://172.16.1.162:7899/v1`. The CLI appends `/chat/completions`. Use HTTPS, or HTTP on loopback / RFC1918 private IPs. |
 | `AI_REVIEW_MODEL` | `deepseek-flash` | Exact model ID accepted by the endpoint. Ignored when `AI_REVIEW_MODELS` is set. |
-| `AI_REVIEW_MODELS` | unset | Comma-separated model IDs (max 5). Runs each model and emits a consensus report with `per_model` + `consensus`. |
+| `AI_REVIEW_MODELS` | unset | Comma-separated model IDs (max 5). Runs all models **in parallel** and emits a consensus report with `per_model`, `consensus`, and `unique_findings`. |
 | `AI_REVIEW_SKILLS` | `owasp` | Comma-separated packs (`owasp`, `secrets`, `asvs`, `controls`, `llm`, `diff`, `laravel`, `node`, `python`, `graphql`) or `auto` to detect language/framework and attach matching packs. Single `owasp` keeps the flat report shape. |
-| `AI_REVIEW_CRITIC` | unset | Set `1`/`true` for a source-only second pass that tries to break weak findings (`critic` block in the report). |
+| `AI_REVIEW_CRITIC` | unset | Set `1`/`true` for a source-only second pass that tries to break weak findings (`critic` block in the report). Automatically uses the 2nd model in `AI_REVIEW_MODELS` for cross-model critique. |
+| `AI_REVIEW_CRITIC_MODEL` | unset | Optional explicit model ID for the critic pass (overrides the default 2nd-model cross-critic). |
+| `AI_REVIEW_ALLOW_PARTIAL` | unset | Set `1`/`true` in multi-model mode to return results from surviving models (with `failed_models`) instead of failing the whole run if one provider errors. |
 | `AI_REVIEW_MAX_TOKENS` | `16384` | Completion budget. Raise for reasoning models that otherwise finish with `length`. |
 | `AI_REVIEW_TIMEOUT_SECS` | `180` | Per-request HTTP timeout. |
 | `AI_REVIEW_REQUEST_SHAPE` | `auto` | `auto` tries `system_json` → `user_json` → `system_plain` when a shape is rejected or returns unusable JSON. Force with `system_json`, `user_json`, or `system_plain`. |
@@ -368,11 +376,12 @@ jobs:
           AI_REVIEW_MAX_TOKENS: ${{ vars.AI_REVIEW_MAX_TOKENS }}
         run: |
           target/release/ai-security-review . "$(git rev-parse HEAD)" fixtures/policy.txt > review.json
-      - name: Build workflow summary
+      - name: Build workflow summary and SARIF
         id: summary
         run: |
-          python3 scripts/report-summary.py review.json \
+          target/release/ai-security-review summary review.json \
             --out summary.json \
+            --sarif review.sarif \
             --github-output \
             --step-summary
       - name: Upload the report
@@ -382,6 +391,7 @@ jobs:
           path: |
             review.json
             summary.json
+            review.sarif
           if-no-files-found: error
           retention-days: 3
 
@@ -403,9 +413,10 @@ jobs:
 
 | Artifact / output | Use |
 | --- | --- |
-| `review.json` | Full validated model report (coverage, findings, consensus, critic) |
-| `summary.json` | Compact counts for gating / dashboards |
-| `needs.review.outputs.*` | `finding_count`, `actionable_count`, `has_actionable`, `reviewed_commit` without downloading |
+| `review.json` | Full validated model report (coverage, findings, `unique_findings`, consensus, critic) |
+| `summary.json` | Compact deduplicated counts for gating / dashboards |
+| `review.sarif` | SARIF 2.1.0 for GitHub Code Scanning / PR annotations |
+| `needs.review.outputs.*` | `finding_count`, `unique_finding_count`, `actionable_count`, `has_actionable`, `reviewed_commit` without downloading |
 
 On GitHub, select **Actions → AI Security Review → Run workflow**, choose
 `main`, and open the run. Download **ai-security-review** under **Artifacts**.
