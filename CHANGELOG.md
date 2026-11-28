@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+### Added
+- Native Rust self-contained offline HTML report viewer (`src/html.rs`): `ai-security-review html REPORT.json --out report.html`, `summary --html report.html`, and `AI_REVIEW_HTML_OUT=report.html` after review runs. Strictly HTML-escapes all untrusted report fields and includes interactive status/critic/search filters.
+- Sample HTML fixture (`docs/examples/mock-report.html`).
+
 ## 2026-11-29 (v2)
 
 ### Added

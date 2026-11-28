@@ -44,12 +44,13 @@ jobs:
         run: |
           target/release/ai-security-review . "$(git rev-parse HEAD)" fixtures/policy.txt > review.json
 
-      - name: Build workflow summary and SARIF (Rust binary, no Python needed)
+      - name: Build workflow summary, SARIF, and HTML report (Rust binary)
         id: summary
         run: |
           target/release/ai-security-review summary review.json \
             --out summary.json \
             --sarif review.sarif \
+            --html report.html \
             --github-output \
             --step-summary
 
@@ -61,6 +62,7 @@ jobs:
             review.json
             summary.json
             review.sarif
+            report.html
           if-no-files-found: error
           retention-days: 3
 

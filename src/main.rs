@@ -1,5 +1,6 @@
 mod detect;
 mod git;
+mod html;
 mod provider;
 mod report;
 mod skills;
@@ -7,6 +8,7 @@ mod types;
 mod validate;
 
 use git::{collect_auto_diff, collect_source};
+use html::build_html_report;
 use provider::{Provider, request_reviews_parallel, run_critic_pass};
 use report::{
     build_multi_consensus, build_sarif, build_summary, build_unique_findings_json,
@@ -47,6 +49,7 @@ fn run() -> Result<i32, Box<dyn Error>> {
     match args[0].as_str() {
         "summary" => run_summary_command(&args[1..]),
         "sarif" => run_sarif_command(&args[1..]),
+        "html" => run_html_command(&args[1..]),
         _ => run_review_command(&args),
     }
 }
@@ -184,6 +187,13 @@ fn run_review_command(args: &[String]) -> Result<i32, Box<dyn Error>> {
         report["unique_findings"] = json!(build_unique_findings_json(&report));
     }
 
+    if let Ok(html_path) = std::env::var("AI_REVIEW_HTML_OUT")
+        && !html_path.trim().is_empty()
+    {
+        fs::write(html_path.trim(), build_html_report(&report))?;
+        eprintln!("Reviewer note: wrote HTML report to {}", html_path.trim());
+    }
+
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(0)
 }
@@ -192,6 +202,7 @@ fn run_summary_command(args: &[String]) -> Result<i32, Box<dyn Error>> {
     let mut report_path: Option<PathBuf> = None;
     let mut out_path: Option<PathBuf> = None;
     let mut sarif_path: Option<PathBuf> = None;
+    let mut html_path: Option<PathBuf> = None;
     let mut github_output = false;
     let mut step_summary = false;
     let mut fail_on_actionable = false;
@@ -208,6 +219,11 @@ fn run_summary_command(args: &[String]) -> Result<i32, Box<dyn Error>> {
                 index += 1;
                 let value = args.get(index).ok_or("--sarif requires a file path")?;
                 sarif_path = Some(PathBuf::from(value));
+            }
+            "--html" => {
+                index += 1;
+                let value = args.get(index).ok_or("--html requires a file path")?;
+                html_path = Some(PathBuf::from(value));
             }
             "--github-output" => github_output = true,
             "--step-summary" => step_summary = true,
@@ -241,6 +257,9 @@ fn run_summary_command(args: &[String]) -> Result<i32, Box<dyn Error>> {
             format!("{}\n", serde_json::to_string_pretty(&sarif)?),
         )?;
     }
+    if let Some(path) = html_path {
+        fs::write(&path, build_html_report(&report))?;
+    }
     if github_output {
         let target = std::env::var("GITHUB_OUTPUT")
             .map_err(|_| "GITHUB_OUTPUT is not set; omit --github-output outside Actions")?;
@@ -256,6 +275,44 @@ fn run_summary_command(args: &[String]) -> Result<i32, Box<dyn Error>> {
     println!("{pretty}");
     if fail_on_actionable && summary["actionable_count"].as_u64().unwrap_or(0) > 0 {
         return Ok(2);
+    }
+    Ok(0)
+}
+
+fn run_html_command(args: &[String]) -> Result<i32, Box<dyn Error>> {
+    let mut report_path: Option<PathBuf> = None;
+    let mut out_path: Option<PathBuf> = None;
+
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--out" => {
+                index += 1;
+                let value = args.get(index).ok_or("--out requires a file path")?;
+                out_path = Some(PathBuf::from(value));
+            }
+            flag if flag.starts_with('-') => {
+                return Err(format!("unknown html flag '{flag}'").into());
+            }
+            path => {
+                if report_path.is_some() {
+                    return Err("html accepts exactly one REPORT.json path".into());
+                }
+                report_path = Some(PathBuf::from(path));
+            }
+        }
+        index += 1;
+    }
+
+    let report_path =
+        report_path.ok_or("usage: ai-security-review html REPORT.json [--out FILE]")?;
+    let report = read_json_object(&report_path)?;
+    let html = build_html_report(&report);
+
+    if let Some(path) = out_path {
+        fs::write(&path, html)?;
+    } else {
+        print!("{html}");
     }
     Ok(0)
 }
@@ -313,9 +370,10 @@ fn print_help() {
     println!("  ai-security-review REPOSITORY COMMIT FILE [FILE ...]");
     println!("  ai-security-review REPOSITORY COMMIT --auto-diff BASE_COMMIT");
     println!(
-        "  ai-security-review summary REPORT.json [--out FILE] [--sarif FILE] [--github-output] [--step-summary] [--fail-on-actionable]"
+        "  ai-security-review summary REPORT.json [--out FILE] [--sarif FILE] [--html FILE] [--github-output] [--step-summary] [--fail-on-actionable]"
     );
     println!("  ai-security-review sarif REPORT.json [--out FILE]");
+    println!("  ai-security-review html REPORT.json [--out FILE]");
     println!();
     println!("Sends selected source to an OpenAI-compatible chat completions API.");
     println!("Set AI_REVIEW_API_KEY (or DEEPSEEK_API_KEY). Optional:");
@@ -341,6 +399,9 @@ fn print_help() {
     );
     println!(
         "  AI_REVIEW_ALLOW_PARTIAL 1/true to keep multi-model report if at least 1 model succeeds"
+    );
+    println!(
+        "  AI_REVIEW_HTML_OUT      optional file path to write a self-contained HTML report after review"
     );
 }
 

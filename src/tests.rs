@@ -1,5 +1,6 @@
 use crate::detect::detect_stack;
 use crate::git::{collect_auto_diff, collect_source, git_read, parse_unified_diff_hunks};
+use crate::html::build_html_report;
 use crate::provider::{Provider, request_shapes_to_try, select_critic_model};
 use crate::report::{
     build_consensus, build_sarif, build_summary, build_unique_locations, reviews_from_entry,
@@ -691,6 +692,34 @@ fn deduplicates_locations_summarizes_and_emits_sarif() {
     assert_eq!(results.len(), 2);
     assert_eq!(results[0]["level"], "error");
     assert_eq!(results[1]["level"], "note");
+}
+
+#[test]
+fn builds_escaped_self_contained_html_report() {
+    let report = json!({
+        "model": "deepseek-flash",
+        "reviewed_commit": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+        "reviewed_paths": ["app/<evil>.php"],
+        "stack": {"languages": ["php"], "frameworks": ["laravel"]},
+        "coverage": {"A01:2025": "reviewed"},
+        "findings": [{
+            "category": "A01:2025",
+            "path": "app/<evil>.php",
+            "line": 12,
+            "status": "source_supported",
+            "evidence": "Missing check <script>alert(1)</script>",
+            "impact": "Cross-user access & data leak",
+            "remediation": "Use Gate::authorize('view', $user);",
+            "missing_fact": null
+        }]
+    });
+    let html = build_html_report(&report);
+    assert!(html.contains("<!doctype html>"));
+    assert!(html.contains("AI Security Review"));
+    assert!(html.contains("1 actionable"));
+    assert!(!html.contains("<script>alert(1)</script>"));
+    assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+    assert!(html.contains("app/&lt;evil&gt;.php:12"));
 }
 
 #[test]

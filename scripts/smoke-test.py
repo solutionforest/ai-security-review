@@ -28,6 +28,7 @@ CLEAR_ENV_KEYS = (
     "AI_REVIEW_CRITIC",
     "AI_REVIEW_CRITIC_MODEL",
     "AI_REVIEW_ALLOW_PARTIAL",
+    "AI_REVIEW_HTML_OUT",
 )
 
 
@@ -302,12 +303,14 @@ def main():
             ):
                 raise SystemExit("Unexpected synthetic multi-skill review report")
 
-            # 5. Rust summary + SARIF subcommands (incl. GitHub output & step summary)
+            # 5. Rust summary + SARIF + HTML subcommands (incl. GitHub output & step summary)
             with tempfile.TemporaryDirectory() as td:
                 td_path = Path(td)
                 report_path = td_path / "review.json"
                 summary_path = td_path / "summary.json"
                 sarif_path = td_path / "review.sarif"
+                html_path = td_path / "report.html"
+                standalone_html = td_path / "standalone.html"
                 gh_output = td_path / "github_output.txt"
                 gh_summary = td_path / "github_step_summary.md"
                 report_path.write_text(json.dumps(multi), encoding="utf-8")
@@ -327,22 +330,33 @@ def main():
                             str(summary_path),
                             "--sarif",
                             str(sarif_path),
+                            "--html",
+                            str(html_path),
                             "--github-output",
                             "--step-summary",
                         ],
                     )
                 )
+                run_cli(
+                    prefix_for({}, rw_mount=td_path),
+                    {},
+                    ["html", str(report_path), "--out", str(standalone_html)],
+                )
                 sarif = json.loads(sarif_path.read_text(encoding="utf-8"))
+                html_text = html_path.read_text(encoding="utf-8")
                 if (
                     summary_out["finding_count"] != 1
                     or summary_out["unique_finding_count"] != 1
                     or summary_out["critic_counts"]["overstated"] != 1
                     or sarif["version"] != "2.1.0"
                     or len(sarif["runs"][0]["results"]) != 1
+                    or "<!doctype html>" not in html_text
+                    or "AI Security Review" not in html_text
+                    or standalone_html.read_text(encoding="utf-8") != html_text
                     or "finding_count=1" not in gh_output.read_text(encoding="utf-8")
                     or "## AI security review summary" not in gh_summary.read_text(encoding="utf-8")
                 ):
-                    raise SystemExit("Unexpected Rust summary/SARIF output")
+                    raise SystemExit("Unexpected Rust summary/SARIF/HTML output")
         finally:
             server.shutdown()
             worker.join()

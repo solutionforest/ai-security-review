@@ -97,12 +97,14 @@ After the CLI finishes, you typically have:
 1. **`review.json`** — validated model report (skills, findings, `unique_findings`, optional `critic`)
 2. **`summary.json`** — compact counts for Actions job outputs / later steps
 3. **`review.sarif`** — SARIF 2.1.0 for GitHub Code Scanning / PR annotations
+4. **`report.html`** — self-contained offline HTML viewer (filters, KPIs, critic verdicts, coverage matrix)
 
-All three come from the single Rust binary (no Python needed in workflows):
+All four come from the single Rust binary (no Python needed in workflows):
 
 ```sh
-./target/release/ai-security-review ../my-app "$COMMIT" app/Http/Controllers/ProfileController.php > review.json
-./target/release/ai-security-review summary review.json --out summary.json --sarif review.sarif
+AI_REVIEW_HTML_OUT=report.html ./target/release/ai-security-review ../my-app "$COMMIT" app/Http/Controllers/ProfileController.php > review.json
+# or build summary + SARIF + HTML afterwards:
+./target/release/ai-security-review summary review.json --out summary.json --sarif review.sarif --html report.html
 ```
 
 **`summary.json` (mock)**
@@ -316,6 +318,7 @@ review workflow where available, and use the group along with the
 | `AI_REVIEW_CRITIC` | unset | Set `1`/`true` for a source-only second pass that tries to break weak findings (`critic` block in the report). Automatically uses the 2nd model in `AI_REVIEW_MODELS` for cross-model critique. |
 | `AI_REVIEW_CRITIC_MODEL` | unset | Optional explicit model ID for the critic pass (overrides the default 2nd-model cross-critic). |
 | `AI_REVIEW_ALLOW_PARTIAL` | unset | Set `1`/`true` in multi-model mode to return results from surviving models (with `failed_models`) instead of failing the whole run if one provider errors. |
+| `AI_REVIEW_HTML_OUT` | unset | Optional output path to write a self-contained offline HTML report automatically after review completes. |
 | `AI_REVIEW_MAX_TOKENS` | `16384` | Completion budget. Raise for reasoning models that otherwise finish with `length`. |
 | `AI_REVIEW_TIMEOUT_SECS` | `180` | Per-request HTTP timeout. |
 | `AI_REVIEW_REQUEST_SHAPE` | `auto` | `auto` tries `system_json` → `user_json` → `system_plain` when a shape is rejected or returns unusable JSON. Force with `system_json`, `user_json`, or `system_plain`. |
@@ -376,12 +379,13 @@ jobs:
           AI_REVIEW_MAX_TOKENS: ${{ vars.AI_REVIEW_MAX_TOKENS }}
         run: |
           target/release/ai-security-review . "$(git rev-parse HEAD)" fixtures/policy.txt > review.json
-      - name: Build workflow summary and SARIF
+      - name: Build workflow summary, SARIF, and HTML
         id: summary
         run: |
           target/release/ai-security-review summary review.json \
             --out summary.json \
             --sarif review.sarif \
+            --html report.html \
             --github-output \
             --step-summary
       - name: Upload the report
@@ -392,6 +396,7 @@ jobs:
             review.json
             summary.json
             review.sarif
+            report.html
           if-no-files-found: error
           retention-days: 3
 
@@ -416,6 +421,7 @@ jobs:
 | `review.json` | Full validated model report (coverage, findings, `unique_findings`, consensus, critic) |
 | `summary.json` | Compact deduplicated counts for gating / dashboards |
 | `review.sarif` | SARIF 2.1.0 for GitHub Code Scanning / PR annotations |
+| `report.html` | Self-contained offline HTML viewer with filters, critic verdicts, and coverage matrix |
 | `needs.review.outputs.*` | `finding_count`, `unique_finding_count`, `actionable_count`, `has_actionable`, `reviewed_commit` without downloading |
 
 On GitHub, select **Actions → AI Security Review → Run workflow**, choose
