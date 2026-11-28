@@ -36,6 +36,22 @@ Set the GitHub secret once per repo (Settings → Secrets and variables → Acti
 or use an Environment such as `security-review` and pass `secrets: inherit` from
 the caller workflow. See [§2. Set the provider and API secret](#2-set-the-provider-and-api-secret).
 
+## Not perfect alone — pair with CodeQL (and friends)
+
+Adding this AI reviewer does **not** make security “complete.” It is advisory LLM
+source review. Keep a deterministic SAST baseline next to it:
+
+| Layer | What it is | Needs AI key? | In this repo |
+| --- | --- | --- | --- |
+| **CodeQL** | Official GitHub SAST (rules / dataflow) | No | [`.github/workflows/codeql.yml`](.github/workflows/codeql.yml) — Rust + Actions |
+| **AI Security Review** | LLM reads selected commit source → JSON report | **Yes** | [`.github/workflows/ai-security-review.yml`](.github/workflows/ai-security-review.yml) |
+| External host scan (e.g. [scanhost / Pentra](https://github.com/solutionforest/scanhost)) | Nmap / ZAP / Nuclei against URL/IP | No | Separate product — not source review |
+| Humans | Verify findings before shipping fixes | — | Always required |
+
+CodeQL findings appear under the repo **Security → Code scanning** tab. AI review
+artifacts (`review.json` / `report.html`) are separate workflow uploads. Use both;
+do not treat either as a full pen-test or a substitute for owning the fix.
+
 ## Why use this
 
 Security review still needs humans. This tool helps when you need:
@@ -48,8 +64,9 @@ Security review still needs humans. This tool helps when you need:
 - **Private gateway support** (including LAN HTTP) without giving the model shell,
   browser, or exploit tools
 
-It is **not** a replacement for SAST, dependency scanning, pen-tests, or owning
-the fix. It is a structured assistant for source-only review.
+It is **not** a replacement for SAST (CodeQL/Semgrep), dependency scanning,
+pen-tests, host scanners, or owning the fix. It is a structured assistant for
+source-only review.
 
 ## How good is it today
 
