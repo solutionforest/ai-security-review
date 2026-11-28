@@ -1,5 +1,14 @@
 use super::*;
 use serde_json::Value;
+use skills::CATALOG;
+
+fn owasp_pack() -> &'static SkillPack {
+    CATALOG.iter().find(|pack| pack.id == "owasp").unwrap()
+}
+
+fn secrets_pack() -> &'static SkillPack {
+    CATALOG.iter().find(|pack| pack.id == "secrets").unwrap()
+}
 
 fn completion(review: &Value, finish_reason: &str) -> Vec<u8> {
     serde_json::to_vec(&json!({
@@ -35,20 +44,45 @@ fn fixture() -> (Value, BTreeMap<String, String>) {
 #[test]
 fn accepts_a_complete_report_with_a_source_location() {
     let (review, files) = fixture();
-    let parsed = parse_review(&completion(&review, "stop"), &files).unwrap();
+    let parsed = parse_review(&completion(&review, "stop"), &files, &[owasp_pack()]).unwrap();
+    let SkillReviews::Single(parsed) = parsed else {
+        panic!("expected single skill review");
+    };
     assert_eq!(parsed.findings.len(), 1);
     assert_eq!(parsed.coverage.len(), 10);
 }
 
 #[test]
-fn rejects_missing_coverage_and_truncated_output() {
+fn accepts_length_finish_when_json_is_complete() {
+    let (review, files) = fixture();
+    let parsed = parse_review(&completion(&review, "length"), &files, &[owasp_pack()]).unwrap();
+    assert!(matches!(parsed, SkillReviews::Single(_)));
+}
+
+#[test]
+fn rejects_missing_coverage_and_broken_output() {
     let (mut review, files) = fixture();
-    assert!(parse_review(&completion(&review, "length"), &files).is_err());
+    assert!(
+        parse_review(
+            &completion(&review, "content_filter"),
+            &files,
+            &[owasp_pack()]
+        )
+        .is_err()
+    );
+    assert!(
+        parse_review(
+            br#"{"choices":[{"finish_reason":"length","message":{"content":"{\"coverage\":"}}]}"#,
+            &files,
+            &[owasp_pack()]
+        )
+        .is_err()
+    );
     review["coverage"]
         .as_object_mut()
         .unwrap()
         .remove("A10:2025");
-    assert!(parse_review(&completion(&review, "stop"), &files).is_err());
+    assert!(parse_review(&completion(&review, "stop"), &files, &[owasp_pack()]).is_err());
 }
 
 #[test]
@@ -62,8 +96,68 @@ fn rejects_invalid_findings() {
     ] {
         let mut invalid = review.clone();
         invalid["findings"][0][key] = value;
-        assert!(parse_review(&completion(&invalid, "stop"), &files).is_err());
+        assert!(parse_review(&completion(&invalid, "stop"), &files, &[owasp_pack()]).is_err());
     }
+}
+
+#[test]
+fn rejects_source_supported_with_missing_fact_and_na_coverage_conflict() {
+    let (mut review, files) = fixture();
+    review["findings"][0]["status"] = json!("source_supported");
+    review["findings"][0]["missing_fact"] = json!("still set");
+    assert!(parse_review(&completion(&review, "stop"), &files, &[owasp_pack()]).is_err());
+
+    let (mut review, files) = fixture();
+    review["coverage"]["A01:2025"] = json!("not_applicable");
+    assert!(parse_review(&completion(&review, "stop"), &files, &[owasp_pack()]).is_err());
+}
+
+#[test]
+fn accepts_multi_skill_report() {
+    let (owasp, files) = fixture();
+    let secrets = json!({
+        "coverage": {
+            "SEC01": "reviewed",
+            "SEC02": "not_applicable",
+            "SEC03": "not_applicable",
+            "SEC04": "not_applicable",
+            "SEC05": "not_applicable"
+        },
+        "findings": []
+    });
+    let multi = json!({"skills": {"owasp": owasp, "secrets": secrets}});
+    let parsed = parse_review(
+        &completion(&multi, "stop"),
+        &files,
+        &[owasp_pack(), secrets_pack()],
+    )
+    .unwrap();
+    let SkillReviews::Multi(map) = parsed else {
+        panic!("expected multi skill review");
+    };
+    assert_eq!(map["secrets"].coverage.len(), 5);
+}
+
+#[test]
+fn builds_multi_model_consensus() {
+    let (review, _) = fixture();
+    let mut other = review.clone();
+    other["coverage"]["A02:2025"] = json!("not_applicable");
+    other["findings"] = json!([]);
+    let left: Review = serde_json::from_value(review).unwrap();
+    let right: Review = serde_json::from_value(other).unwrap();
+    let consensus = build_consensus(
+        &["deepseek-flash".into(), "z-ai/glm-5.3-flash".into()],
+        &[left, right],
+        owasp_pack(),
+    );
+    assert_eq!(consensus["coverage"]["A01:2025"]["agreement"], "unanimous");
+    assert_eq!(consensus["coverage"]["A02:2025"]["agreement"], "disputed");
+    assert_eq!(consensus["findings"][0]["confidence"], "low");
+    assert_eq!(
+        consensus["findings"][0]["models"],
+        json!(["deepseek-flash"])
+    );
 }
 
 #[test]
@@ -79,6 +173,53 @@ fn reads_committed_source_and_rejects_unscoped_inputs() {
     assert!(collect_source(repo, "HEAD", &["README.md".into()]).is_err());
     assert!(collect_source(repo, sha, &["README.md".into(), "README.md".into()]).is_err());
     assert!(git_read(repo, &["rev-parse", "HEAD"], 1).is_err());
+}
+
+#[test]
+fn auto_diff_selects_changed_source_files() {
+    let dir = std::env::temp_dir().join(format!("ai-review-autodiff-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let repo = dir.to_str().unwrap();
+    let git = |args: &[&str]| {
+        let status = Command::new("git")
+            .args([
+                "-C",
+                repo,
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+            ])
+            .args(args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?} failed");
+    };
+    git(&["init", "-q"]);
+    std::fs::write(dir.join("README.md"), "base\n").unwrap();
+    std::fs::write(dir.join("src/auth.rs"), "fn login() {}\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "base"]);
+    let base = String::from_utf8(git_read(repo, &["rev-parse", "HEAD"], 65).unwrap())
+        .unwrap()
+        .trim()
+        .to_owned();
+    std::fs::write(dir.join("src/auth.rs"), "fn login() { todo!() }\n").unwrap();
+    std::fs::write(dir.join("src/util.rs"), "fn helper() {}\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "change"]);
+    let head = String::from_utf8(git_read(repo, &["rev-parse", "HEAD"], 65).unwrap())
+        .unwrap()
+        .trim()
+        .to_owned();
+    let files = collect_auto_diff(repo, &head, &base).unwrap();
+    assert!(files.contains_key("src/auth.rs"));
+    assert!(files.contains_key("src/util.rs"));
+    assert!(!files.contains_key("README.md"));
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -140,8 +281,13 @@ fn defaults_to_deepseek_and_keeps_the_legacy_key_name() {
         "https://api.deepseek.com/chat/completions"
     );
     assert_eq!(deepseek.model, "deepseek-flash");
-    let body = deepseek.body(&BTreeMap::new()).unwrap();
+    assert_eq!(deepseek.skills.len(), 1);
+    assert_eq!(deepseek.skills[0].id, "owasp");
+    let body = deepseek
+        .body_with_shape(&BTreeMap::new(), RequestShape::SystemJson)
+        .unwrap();
     assert_eq!(body["thinking"]["type"], "disabled");
+    assert_eq!(body["max_tokens"], DEFAULT_MAX_TOKENS);
     assert!(provider(&[]).is_err());
     assert!(provider(&[("AI_REVIEW_API_KEY", "  ")]).is_err());
 }
@@ -153,6 +299,7 @@ fn accepts_any_openai_compatible_host_and_model() {
         ("DEEPSEEK_API_KEY", "old"),
         ("AI_REVIEW_BASE_URL", "https://api.openai.com/v1/"),
         ("AI_REVIEW_MODEL", "gpt-5-mini"),
+        ("AI_REVIEW_MAX_TOKENS", "8192"),
     ])
     .unwrap();
     assert_eq!(openai.key, "new");
@@ -160,8 +307,11 @@ fn accepts_any_openai_compatible_host_and_model() {
         openai.endpoint,
         "https://api.openai.com/v1/chat/completions"
     );
-    let body = openai.body(&BTreeMap::new()).unwrap();
+    let body = openai
+        .body_with_shape(&BTreeMap::new(), RequestShape::SystemJson)
+        .unwrap();
     assert_eq!(body["model"], "gpt-5-mini");
+    assert_eq!(body["max_tokens"], 8192);
     assert!(body.get("thinking").is_none());
     let local = provider(&[
         ("AI_REVIEW_API_KEY", "k"),
@@ -169,6 +319,108 @@ fn accepts_any_openai_compatible_host_and_model() {
     ])
     .unwrap();
     assert_eq!(local.endpoint, "http://localhost:8000/v1/chat/completions");
+    let private = provider(&[
+        ("AI_REVIEW_API_KEY", "k"),
+        ("AI_REVIEW_BASE_URL", "http://172.16.1.162:7899/v1"),
+        ("AI_REVIEW_MODEL", "deepseek-flash"),
+    ])
+    .unwrap();
+    assert_eq!(
+        private.endpoint,
+        "http://172.16.1.162:7899/v1/chat/completions"
+    );
+    let body = private
+        .body_with_shape(&BTreeMap::new(), RequestShape::SystemJson)
+        .unwrap();
+    assert_eq!(body["thinking"]["type"], "disabled");
+}
+
+#[test]
+fn parses_multi_model_and_skill_env() {
+    let multi = provider(&[
+        ("AI_REVIEW_API_KEY", "k"),
+        ("AI_REVIEW_MODELS", "deepseek-flash, z-ai/glm-5.3-flash"),
+        ("AI_REVIEW_SKILLS", "owasp,secrets,asvs"),
+    ])
+    .unwrap();
+    assert_eq!(
+        multi.models,
+        vec![
+            "deepseek-flash".to_string(),
+            "z-ai/glm-5.3-flash".to_string()
+        ]
+    );
+    assert_eq!(
+        multi.skills.iter().map(|pack| pack.id).collect::<Vec<_>>(),
+        vec!["owasp", "secrets", "asvs"]
+    );
+    assert!(multi.prompt.contains("Skill pack: secrets"));
+    assert!(
+        multi
+            .prompt
+            .contains("Prefer this over not_applicable when unsure")
+    );
+    assert!(
+        provider(&[
+            ("AI_REVIEW_API_KEY", "k"),
+            ("AI_REVIEW_MODELS", "same,same"),
+        ])
+        .is_err()
+    );
+    assert!(
+        provider(&[
+            ("AI_REVIEW_API_KEY", "k"),
+            ("AI_REVIEW_SKILLS", "owasp,nope"),
+        ])
+        .is_err()
+    );
+}
+
+#[test]
+fn builds_user_json_and_auto_shape_helpers() {
+    let forced = provider(&[
+        ("AI_REVIEW_API_KEY", "k"),
+        ("AI_REVIEW_REQUEST_SHAPE", "user_json"),
+    ])
+    .unwrap();
+    assert_eq!(forced.forced_request_shape, Some(RequestShape::UserJson));
+    let body = forced
+        .body_with_shape(
+            &BTreeMap::from([("a.rs".into(), "fn main() {}".into())]),
+            RequestShape::UserJson,
+        )
+        .unwrap();
+    assert_eq!(body["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(body["messages"][0]["role"], "user");
+    assert!(
+        body["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("SOURCE JSON")
+    );
+    assert_eq!(body["response_format"]["type"], "json_object");
+
+    let auto = provider(&[
+        ("AI_REVIEW_API_KEY", "k"),
+        ("AI_REVIEW_REQUEST_SHAPE", "auto"),
+    ])
+    .unwrap();
+    assert_eq!(auto.forced_request_shape, None);
+    assert_eq!(
+        request_shapes_to_try(None),
+        vec![
+            RequestShape::SystemJson,
+            RequestShape::UserJson,
+            RequestShape::SystemPlain
+        ]
+    );
+    assert!(
+        provider(&[
+            ("AI_REVIEW_API_KEY", "k"),
+            ("AI_REVIEW_REQUEST_SHAPE", "nope"),
+        ])
+        .is_err()
+    );
 }
 
 #[test]
@@ -176,6 +428,7 @@ fn rejects_unsafe_base_urls() {
     for base in [
         "http://api.example.com/v1",
         "http://localhost.evil.com/v1",
+        "http://8.8.8.8/v1",
         "ftp://api.example.com",
         "https://api.deepseek.com@evil.com",
         "https://api.example.com/v1?x=1",

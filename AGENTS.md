@@ -28,6 +28,11 @@ company source outside tests and logs. For a live smoke run, use the
   Build the CLI from trusted source. Keep target code out of executable steps
   and keep model requests tool-free.
 - Keep model credentials scoped to the reviewer invocation. Validate coverage,
-  source locations, and response size before returning findings.
+  source locations, finding/coverage consistency, and response size before
+  returning findings.
 - Preserve advisory output and make missing context explicit. Keep reports
   private and distinguish a synthetic or mocked test from a live provider run.
+- Prefer `AI_REVIEW_MODELS` consensus for pilot comparisons. Keep single-model
+  output shape stable for existing smoke tests and workflows.
+- Before changing GitHub Action examples, keep `scripts/smoke-test.py` and
+  `scripts/local-live-test.py` green on a trusted checkout.

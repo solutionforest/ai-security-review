@@ -111,12 +111,21 @@ review workflow where available, and use the group along with the
 | Setting | Default | Value |
 | --- | --- | --- |
 | `AI_REVIEW_API_KEY` | Required | Bearer token. The CLI also accepts `DEEPSEEK_API_KEY` as a legacy fallback. The workflow below uses the primary name. |
-| `AI_REVIEW_BASE_URL` | `https://api.deepseek.com` | Base URL, for example `https://llm.internal.example/v1`. The CLI appends `/chat/completions`. Use HTTPS, or HTTP on `localhost` or `127.0.0.1` for a local test. |
-| `AI_REVIEW_MODEL` | `deepseek-flash` | Exact model ID accepted by the endpoint. |
+| `AI_REVIEW_BASE_URL` | `https://api.deepseek.com` | Base URL, for example `https://llm.internal.example/v1` or `http://172.16.1.162:7899/v1`. The CLI appends `/chat/completions`. Use HTTPS, or HTTP on loopback / RFC1918 private IPs. |
+| `AI_REVIEW_MODEL` | `deepseek-flash` | Exact model ID accepted by the endpoint. Ignored when `AI_REVIEW_MODELS` is set. |
+| `AI_REVIEW_MODELS` | unset | Comma-separated model IDs (max 5). Runs each model and emits a consensus report with `per_model` + `consensus`. |
+| `AI_REVIEW_SKILLS` | `owasp` | Comma-separated skill packs: `owasp`, `secrets`, `asvs`, `llm`, `diff`. Single `owasp` keeps the flat report shape. |
+| `AI_REVIEW_MAX_TOKENS` | `16384` | Completion budget. Raise for reasoning models that otherwise finish with `length`. |
+| `AI_REVIEW_TIMEOUT_SECS` | `180` | Per-request HTTP timeout. |
+| `AI_REVIEW_REQUEST_SHAPE` | `auto` | `auto` tries `system_json` → `user_json` → `system_plain` when a shape is rejected or returns unusable JSON. Force with `system_json`, `user_json`, or `system_plain`. |
 
 The endpoint must support JSON object mode via
 `response_format: {"type": "json_object"}`.
 [DeepSeek JSON output](https://api-docs.deepseek.com/guides/json_mode/)
+
+Report validation rejects findings whose category is marked `not_applicable`,
+requires `missing_fact` only for `needs_validation`, and accepts a complete JSON
+review even when the provider reports `finish_reason=length`.
 
 ## 3. Add and run the manual workflow
 
@@ -139,7 +148,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, linux, ai-review]
     environment: security-review
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - name: Check out the reviewer
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -154,6 +163,8 @@ jobs:
           AI_REVIEW_API_KEY: ${{ secrets.AI_REVIEW_API_KEY }}
           AI_REVIEW_BASE_URL: ${{ vars.AI_REVIEW_BASE_URL }}
           AI_REVIEW_MODEL: ${{ vars.AI_REVIEW_MODEL }}
+          AI_REVIEW_MODELS: ${{ vars.AI_REVIEW_MODELS }}
+          AI_REVIEW_MAX_TOKENS: ${{ vars.AI_REVIEW_MAX_TOKENS }}
         run: |
           target/release/ai-security-review . "$(git rev-parse HEAD)" fixtures/policy.txt > review.json
       - name: Upload the report
@@ -167,8 +178,9 @@ jobs:
 
 On GitHub, select **Actions → AI Security Review → Run workflow**, choose
 `main`, and open the run. Download **ai-security-review** under **Artifacts**.
-Check that `review.json` records the reviewed commit, the model, the fixture
-path, and coverage entries for all ten OWASP categories. A valid report can
+For a single model, check that `review.json` records the reviewed commit, the
+model, the fixture path, and coverage entries for all ten OWASP categories. For
+`AI_REVIEW_MODELS`, check `per_model` and `consensus` instead. A valid report can
 contain an empty findings list. Keep the report private and triage any findings
 before acting on them.
 
@@ -183,11 +195,31 @@ synthetic fixture.
 
 Build from a trusted reviewer checkout with
 `cargo +1.100.0 build --locked --release --bin ai-security-review`.
-For a local smoke run, set `AI_REVIEW_API_KEY` in your shell using your secret
-manager and run this from the reviewer checkout:
+
+Offline synthetic checks (no API key):
+
+```sh
+cargo +1.100.0 test --locked
+python3 scripts/smoke-test.py target/debug/ai-security-review
+```
+
+Live local gateway check (fixture + optional consensus / skills):
+
+```sh
+export AI_REVIEW_API_KEY='...'
+export AI_REVIEW_BASE_URL='http://172.16.1.162:7899/v1'
+python3 scripts/local-live-test.py \
+  --models deepseek-flash,z-ai/glm-5.3-flash \
+  --skills owasp,secrets,asvs
+```
+
+Manual single-model or consensus runs from the reviewer checkout:
 
 ```sh
 target/release/ai-security-review . "$(git rev-parse HEAD)" fixtures/policy.txt > review.json
+
+export AI_REVIEW_MODELS='deepseek-flash,z-ai/glm-5.3-flash'
+target/release/ai-security-review . "$(git rev-parse HEAD)" fixtures/policy.txt > consensus.json
 ```
 
 For real source, pass a separate local Git checkout, the full commit SHA, and
@@ -196,6 +228,13 @@ target files as data. Build and run the reviewer from its trusted checkout.
 
 ```sh
 target/release/ai-security-review ../my-app "$TARGET_COMMIT" src/routes.rs src/auth.rs > review.json
+```
+
+To let the CLI pick changed source between two commits (risk-ranked, still capped
+at 20 files / 64 KiB):
+
+```sh
+target/release/ai-security-review ../my-app "$TARGET_COMMIT" --auto-diff "$BASE_COMMIT" > review.json
 ```
 
 For the next stage after the fixture, choose one private pilot repo and a small

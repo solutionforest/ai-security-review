@@ -1,2 +1,5 @@
 /target/
 /review.json
+/review-*.json
+/review*.err
+/tmp-live-reports/
