@@ -138,11 +138,24 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Ensure Docker is available
+        run: |
+          set -euo pipefail
+          export PATH="/usr/local/bin:/opt/homebrew/bin:/usr/bin:${PATH:-}"
+          if ! command -v docker >/dev/null 2>&1; then
+            echo "docker not found on this runner (uname=$(uname -s)/$(uname -m) PATH=$PATH)" >&2
+            echo "Pick a Linux Docker-capable self-hosted runner (e.g. runs_on: '[\"self-hosted\",\"linux\",\"ARM64\"]')." >&2
+            exit 127
+          fi
+          docker version
+
       - name: Log in to GHCR (if token provided or image is on ghcr.io)
         if: startsWith(inputs.image, 'ghcr.io/')
         env:
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN || github.token }}
         run: |
+          set -euo pipefail
+          export PATH="/usr/local/bin:/opt/homebrew/bin:/usr/bin:${PATH:-}"
           if [ -n "$GHCR_TOKEN" ]; then
             printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin || true
           fi
@@ -153,6 +166,7 @@ jobs:
           INPUT_DOCKER_PLATFORM: ${{ inputs.docker_platform }}
         run: |
           set -euo pipefail
+          export PATH="/usr/local/bin:/opt/homebrew/bin:/usr/bin:${PATH:-}"
           if [ -n "$INPUT_DOCKER_PLATFORM" ]; then
             docker pull --platform "$INPUT_DOCKER_PLATFORM" "$INPUT_IMAGE"
           else
@@ -180,6 +194,7 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
+          export PATH="/usr/local/bin:/opt/homebrew/bin:/usr/bin:${PATH:-}"
           if [ -z "${AI_REVIEW_API_KEY:-}" ]; then
             echo "Missing AI_REVIEW_API_KEY secret (pass via secrets: inherit or secrets.AI_REVIEW_API_KEY)" >&2
             exit 1
@@ -257,6 +272,7 @@ jobs:
           REVIEW_COMMIT: ${{ steps.run_review.outputs.commit }}
         run: |
           set -euo pipefail
+          export PATH="/usr/local/bin:/opt/homebrew/bin:/usr/bin:${PATH:-}"
           if [ "$REVIEW_SKIPPED" = "true" ]; then
             {
               echo "finding_count=0"
