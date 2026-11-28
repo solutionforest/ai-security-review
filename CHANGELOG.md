@@ -7,6 +7,8 @@ All notable changes to this project are documented in this file.
 ### Changed
 - README now leads with a **Required: AI API key** section so local, Docker, and Actions setups all call out `AI_REVIEW_API_KEY` before any other steps.
 - README clarifies that AI review is **not** complete alone and should be paired with CodeQL / host scanners / humans.
+- GHCR image CI now publishes multi-arch `linux/amd64` + `linux/arm64` manifests (needed for Apple Silicon / ARM self-hosted runners).
+- Reusable review workflow accepts optional `docker_platform` (e.g. `linux/amd64`) for pull/run when the runner arch differs from the image.
 
 ### Added
 - CodeQL baseline workflow (`.github/workflows/codeql.yml`) for Rust + GitHub Actions — no AI API key required; results go to Security → Code scanning.

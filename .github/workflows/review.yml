@@ -88,6 +88,10 @@ on:
         description: Docker network mode (use 'host' on self-hosted runners talking to a LAN gateway)
         type: string
         default: ""
+      docker_platform:
+        description: Optional Docker platform (e.g. linux/amd64) when the runner arch differs from the image
+        type: string
+        default: ""
     secrets:
       AI_REVIEW_API_KEY:
         description: "Bearer token for the model API (pass explicitly or via `secrets: inherit`)"
@@ -144,7 +148,16 @@ jobs:
           fi
 
       - name: Pull prebuilt reviewer image
-        run: docker pull "${{ inputs.image }}"
+        env:
+          INPUT_IMAGE: ${{ inputs.image }}
+          INPUT_DOCKER_PLATFORM: ${{ inputs.docker_platform }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_DOCKER_PLATFORM" ]; then
+            docker pull --platform "$INPUT_DOCKER_PLATFORM" "$INPUT_IMAGE"
+          else
+            docker pull "$INPUT_IMAGE"
+          fi
 
       - name: Run AI security review (Docker)
         id: run_review
@@ -163,6 +176,7 @@ jobs:
           INPUT_FILES: ${{ inputs.files }}
           INPUT_BASE_REF: ${{ inputs.base_ref }}
           INPUT_DOCKER_NETWORK: ${{ inputs.docker_network }}
+          INPUT_DOCKER_PLATFORM: ${{ inputs.docker_platform }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
@@ -206,6 +220,7 @@ jobs:
             --env AI_REVIEW_TIMEOUT_SECS
             --env "AI_REVIEW_HTML_OUT=/out/report.html"
           )
+          if [ -n "$INPUT_DOCKER_PLATFORM" ]; then DOCKER_ARGS+=(--platform "$INPUT_DOCKER_PLATFORM"); fi
           if [ -n "$AI_REVIEW_BASE_URL" ]; then DOCKER_ARGS+=(--env AI_REVIEW_BASE_URL); fi
           if [ -n "$AI_REVIEW_MODELS" ]; then DOCKER_ARGS+=(--env AI_REVIEW_MODELS); fi
           if [ -n "$AI_REVIEW_CRITIC_MODEL" ]; then DOCKER_ARGS+=(--env AI_REVIEW_CRITIC_MODEL); fi
@@ -236,6 +251,7 @@ jobs:
         id: summary
         env:
           INPUT_IMAGE: ${{ inputs.image }}
+          INPUT_DOCKER_PLATFORM: ${{ inputs.docker_platform }}
           FAIL_ON_ACTIONABLE: ${{ inputs.fail_on_actionable }}
           REVIEW_SKIPPED: ${{ steps.run_review.outputs.skipped }}
           REVIEW_COMMIT: ${{ steps.run_review.outputs.commit }}
@@ -267,7 +283,13 @@ jobs:
           # Ensure step summary / output files exist so Docker bind mounts work cleanly.
           touch "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
 
+          PLATFORM_ARGS=()
+          if [ -n "$INPUT_DOCKER_PLATFORM" ]; then
+            PLATFORM_ARGS+=(--platform "$INPUT_DOCKER_PLATFORM")
+          fi
+
           docker run --rm \
+            "${PLATFORM_ARGS[@]}" \
             --user "$(id -u):$(id -g)" \
             --volume "${OUT_DIR}:/out:rw" \
             --volume "${GITHUB_OUTPUT}:/gh/output:rw" \
