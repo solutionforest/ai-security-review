@@ -4,7 +4,11 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+### Changed
+- README now leads with a **Required: AI API key** section so local, Docker, and Actions setups all call out `AI_REVIEW_API_KEY` before any other steps.
+
 ### Added
+- Self-audit workflow (`.github/workflows/ai-security-review.yml`) that calls the reusable Docker review path against this repository.
 - Reusable GitHub Actions workflow (`.github/workflows/review.yml`) powered by the prebuilt GHCR Docker image (`ghcr.io/solutionforest/ai-security-review:latest`) — zero Rust, CMake, or Python setup needed on runners.
 - CI now publishes `:latest` and `v*` tags alongside `:<commit-sha>` on GHCR.
 - Native Rust self-contained offline HTML report viewer (`src/html.rs`): `ai-security-review html REPORT.json --out report.html`, `summary --html report.html`, and `AI_REVIEW_HTML_OUT=report.html` after review runs. Strictly HTML-escapes all untrusted report fields and includes interactive status/critic/search filters.

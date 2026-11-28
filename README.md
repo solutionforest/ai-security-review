@@ -12,6 +12,30 @@ the model **zero tools** and treats reviewed code as data only.
 
 ![Sample CLI report](docs/images/sample-report-terminal.png)
 
+## Required: AI API key
+
+**This project cannot run a real review without a model API key.** The binary and
+the prebuilt Docker image only talk to an OpenAI-compatible chat endpoint; they
+do not ship a model.
+
+| Where you run | What you must set |
+| --- | --- |
+| Local CLI / Docker | Env var `AI_REVIEW_API_KEY` (or legacy `DEEPSEEK_API_KEY`) |
+| GitHub Actions (this repo or any consumer) | Repo or Environment secret **`AI_REVIEW_API_KEY`** — required before the reusable workflow will start |
+| Optional | `AI_REVIEW_BASE_URL` (default `https://api.deepseek.com`; use your LAN gateway URL on a self-hosted runner) |
+
+Without the key:
+
+- Local runs exit immediately with a missing-key error
+- The Actions reusable workflow fails in the review step with `Missing AI_REVIEW_API_KEY`
+
+Offline-only checks that do **not** need a key: `cargo test` and
+`python3 scripts/smoke-test.py` (synthetic stub API).
+
+Set the GitHub secret once per repo (Settings → Secrets and variables → Actions),
+or use an Environment such as `security-review` and pass `secrets: inherit` from
+the caller workflow. See [§2. Set the provider and API secret](#2-set-the-provider-and-api-secret).
+
 ## Why use this
 
 Security review still needs humans. This tool helps when you need:
@@ -198,9 +222,11 @@ Triage tip: start with `source_supported` + critic `sound`, then chase `needs_va
 
 ## Quick start (local)
 
+**Prerequisite:** set `AI_REVIEW_API_KEY` first (see [Required: AI API key](#required-ai-api-key)).
+
 ```sh
 cargo +1.100.0 build --locked --release --bin ai-security-review
-export AI_REVIEW_API_KEY='...'
+export AI_REVIEW_API_KEY='...'   # required — review will not start without this
 export AI_REVIEW_BASE_URL='http://172.16.1.162:7899/v1'   # or https provider
 export AI_REVIEW_SKILLS=auto
 export AI_REVIEW_CRITIC=1   # optional second pass that tries to break weak findings
@@ -352,14 +378,20 @@ review even when the provider reports `finish_reason=length`.
 ## 3. Add and run the workflow (zero-setup via prebuilt GHCR Docker image)
 
 You do **not** need Rust, CMake, or Python on the runner — only **Docker**.
+You **do** still need the **`AI_REVIEW_API_KEY`** secret in the target repo (or
+Environment) before any review job will succeed — see
+[Required: AI API key](#required-ai-api-key).
+
 Call the reusable workflow
 [`.github/workflows/review.yml`](.github/workflows/review.yml), which pulls the
 prebuilt `ghcr.io/solutionforest/ai-security-review:latest` image, runs
 `--auto-diff` (or explicit files), builds `summary.json` + `review.sarif` +
 `report.html`, sets job outputs, and uploads the artifact.
 
+This repo already ships a self-audit caller at
+[`.github/workflows/ai-security-review.yml`](.github/workflows/ai-security-review.yml).
 Copy [`.github/workflows/ai-security-review.example.yml`](.github/workflows/ai-security-review.example.yml)
-into `.github/workflows/ai-security-review.yml` in any repo (for example HKAGE):
+into `.github/workflows/ai-security-review.yml` in any other repo (for example HKAGE):
 
 ```yaml
 name: AI Security Review
