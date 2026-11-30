@@ -1,8 +1,12 @@
 # AI Security Review
 
+[![CI](https://github.com/solutionforest/ai-security-review/actions/workflows/ci.yml/badge.svg)](https://github.com/solutionforest/ai-security-review/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Good first issues](https://img.shields.io/github/issues/solutionforest/ai-security-review/good%20first%20issue)](https://github.com/solutionforest/ai-security-review/labels/good%20first%20issue)
+
 > **Experimental** — Automated tests pass. Live model checks on a private
 > gateway are working for several providers. Treat findings as **advisory** and
-> verify them before acting.
+> verify them before acting. Licensed under [MIT](LICENSE).
 
 A Rust CLI for advisory source-code review. It reads selected files at an exact
 Git commit, sends their text to an OpenAI-compatible chat API, and validates a
@@ -10,7 +14,32 @@ JSON report against paths, line numbers, and skill-pack categories (OWASP Web
 Top 10:2025 plus secrets/ASVS/Laravel/Node/Python/LLM/diff packs). The CLI gives
 the model **zero tools** and treats reviewed code as data only.
 
-![Sample CLI report](docs/images/sample-report-terminal.png)
+## Try in 5 minutes
+
+You need Docker and an OpenAI-compatible API key (`AI_REVIEW_API_KEY`).
+
+```sh
+mkdir -p .review-out
+docker run --rm --user "$(id -u):$(id -g)" \
+  -v "$PWD:/work:ro" -v "$PWD/.review-out:/out:rw" \
+  -e AI_REVIEW_API_KEY \
+  -e AI_REVIEW_BASE_URL='https://api.deepseek.com' \
+  -e AI_REVIEW_MODELS='deepseek-chat' \
+  -e AI_REVIEW_SKILLS=auto \
+  -e AI_REVIEW_CRITIC=1 \
+  -e AI_REVIEW_HTML_OUT=/out/report.html \
+  ghcr.io/solutionforest/ai-security-review:latest \
+  /work "$(git rev-parse HEAD)" --auto-diff "$(git rev-parse HEAD~1)" > .review-out/review.json
+open .review-out/report.html   # or xdg-open / start
+```
+
+Offline preview of the HTML viewer (no API key): open
+[`docs/examples/mock-report.html`](docs/examples/mock-report.html).
+
+![HTML report viewer](docs/images/html-report.png)
+
+Want to help? See [Contributing](#help-wanted--contributing) and
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Required: AI API key
 
@@ -67,6 +96,22 @@ Security review still needs humans. This tool helps when you need:
 It is **not** a replacement for SAST (CodeQL/Semgrep), dependency scanning,
 pen-tests, host scanners, or owning the fix. It is a structured assistant for
 source-only review.
+
+## Help wanted — contributing
+
+We are actively looking for contributors. Highest-impact areas:
+
+| Ask | Why it helps |
+| --- | --- |
+| **More skill packs** | New languages/frameworks beyond Laravel / Node / Python / GraphQL |
+| **Better critic logic** | Fewer false confidence findings; clearer refute / overstated verdicts |
+| **Benchmarks** | Compare models against known-vulnerable open codebases (fixtures only) |
+| **Documentation** | Shorter paths, triage guides, clearer skill-pack docs |
+| **Alternative model adapters** | Request-shape / gateway quirks for more OpenAI-compatible providers |
+
+Start with a [`good first issue`](https://github.com/solutionforest/ai-security-review/labels/good%20first%20issue)
+or read [CONTRIBUTING.md](CONTRIBUTING.md). PRs that stay defensive and
+source-only are welcome.
 
 ## How good is it today
 
