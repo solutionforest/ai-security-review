@@ -1,4 +1,6 @@
 Skill pack: python
+Source: Django / Flask / FastAPI-style Python web security practices + project
+  experience (hand-maintained checklist).
 Review Python web application source (Django, Flask, FastAPI, and similar) for
 framework-specific risks. Use only these category IDs.
 

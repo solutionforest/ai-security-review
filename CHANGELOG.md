@@ -9,6 +9,7 @@ All notable changes to this project are documented in this file.
 - Explicit help-wanted calls for skill packs, critic logic, benchmarks, docs, and model adapters.
 - Pinned overview issue [#12](https://github.com/solutionforest/ai-security-review/issues/12) linking good-first-issue workstreams.
 - `aisvs` skill pack (compact [OWASP AISVS 1.01](https://github.com/OWASP/AISVS)-inspired categories `AISVS-INPUT` … `AISVS-SUPPLY`); auto-selected with `llm` when an LLM/agent surface is detected.
+- [SKILLS.md](SKILLS.md) **Source of truth** table plus per-pack `Source:` lines documenting upstream standards vs hand-maintained / cron-refreshed packs.
 
 ### Fixed
 - Pin reusable workflow examples to a full commit SHA (CodeQL `actions/unpinned-tag`).

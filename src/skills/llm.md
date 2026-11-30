@@ -1,4 +1,5 @@
 Skill pack: llm
+Source: https://genai.owasp.org/llmtop10/ (OWASP Top 10 for LLM Applications 2025)
 Review LLM, agent, RAG, MCP, or tool-calling application source against the
 OWASP Top 10 for LLM Applications (2025). Use only these category IDs.
 

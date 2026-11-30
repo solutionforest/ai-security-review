@@ -1,4 +1,6 @@
 Skill pack: asvs
+Source: https://owasp.org/www-project-application-security-verification-standard/
+  (OWASP ASVS; compact themes inspired by ASVS 5.x — not a full assessment)
 Perform a compact, source-only pass inspired by OWASP ASVS 5.0 themes for
 authentication, authorization, session handling, validation, and cryptography.
 This is not a full ASVS audit. Use only these category IDs.

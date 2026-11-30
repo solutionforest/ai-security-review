@@ -1,11 +1,12 @@
 Skill pack: aisvs
+Source: https://github.com/OWASP/AISVS (OWASP AISVS stable 1.01; chapters
+  C02/C05–C10 as compact themes — not a full assessment)
 Perform a compact, source-only pass inspired by OWASP AISVS 1.01 (Artificial
 Intelligence Security Verification Standard). This is not a full AISVS audit and
 does not cover training-data pipelines, MLOps lifecycle, or infra ops that are
 invisible in application source. Prefer `needs_validation` / `not_applicable`
 for those. Use only these category IDs.
 
-Reference: https://github.com/OWASP/AISVS (stable 1.01 chapters C02/C05–C10).
 Cite findings as advisory mappings (for example `v1.01-C2.*` themes), not as a
 certified AISVS assessment.
 

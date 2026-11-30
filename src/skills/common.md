@@ -1,3 +1,4 @@
+<!-- Source: project triage rules (zero-tool, evidence-bound). Not an external standard. -->
 You are performing a source-only security review. The user message is a JSON
 object mapping exact file paths to source text.
 

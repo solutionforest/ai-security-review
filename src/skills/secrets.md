@@ -1,4 +1,6 @@
 Skill pack: secrets
+Source: project checklist (common secret-handling failures; no single upstream
+  ID set). Related reading: OWASP secrets / credential exposure guidance.
 Look for credential and secret-handling issues visible in the supplied source.
 Use only these category IDs.
 

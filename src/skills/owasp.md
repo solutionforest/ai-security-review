@@ -1,4 +1,5 @@
 Skill pack: owasp
+Source: https://top10.owasp.org/2025/ (OWASP Top 10:2025 — Web Application)
 Review the supplied source against the OWASP Web Application Top 10:2025
 standard. Use only these category IDs.
 

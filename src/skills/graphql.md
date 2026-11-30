@@ -1,4 +1,6 @@
 Skill pack: graphql
+Source: GraphQL authz / complexity practices + project experience; optional
+  defensive hints via scripts/update-skills.py (ai-web-arsenal GraphQL playbook).
 Review GraphQL schema, resolvers, and related server source only. Do not propose
 live introspection or probing. Use only these category IDs.
 

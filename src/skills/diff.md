@@ -1,4 +1,5 @@
 Skill pack: diff
+Source: project-local change-focused checklist (no external standard ID set).
 Review the supplied source as a change-focused differential security pass.
 Assume the files may be new or recently changed. Use only these category IDs.
 

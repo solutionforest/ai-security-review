@@ -1,4 +1,6 @@
 Skill pack: laravel
+Source: Laravel / Filament / Livewire security practices + project experience;
+  optional defensive hints via scripts/update-skills.py (ai-web-arsenal playbooks).
 Review PHP/Laravel (and Filament/Livewire when present) source for framework-specific
 risks. Use only these category IDs.
 

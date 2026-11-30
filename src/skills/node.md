@@ -1,4 +1,6 @@
 Skill pack: node
+Source: Express / Nest / Next-style Node security practices + project experience;
+  optional defensive hints via scripts/update-skills.py (ai-web-arsenal playbooks).
 Review JavaScript/TypeScript Node or web-framework source (Express, Nest, Next.js
 App Router / pages API, Fastify, and similar) for framework-specific risks. Use
 only these category IDs.

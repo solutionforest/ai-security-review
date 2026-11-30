@@ -307,8 +307,9 @@ cargo +1.100.0 test --locked
 python3 scripts/smoke-test.py target/debug/ai-security-review
 ```
 
-See [SKILLS.md](SKILLS.md) for skill packs, auto detection, optional critic, and
-the cron skill-refresh script (`scripts/update-skills-cron.sh`).
+See [SKILLS.md](SKILLS.md) for skill packs (**including source-of-truth links**),
+auto detection, optional critic, and the cron skill-refresh script
+(`scripts/update-skills-cron.sh`).
 
 ## GitHub-hosted CI and prebuilt Docker images
 
