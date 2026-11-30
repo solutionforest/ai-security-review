@@ -425,7 +425,7 @@ review workflow where available, and use the group along with the
 | `AI_REVIEW_BASE_URL` | `https://api.deepseek.com` | Base URL, for example `https://llm.internal.example/v1` or `http://172.16.1.162:7899/v1`. The CLI appends `/chat/completions`. Use HTTPS, or HTTP on loopback / RFC1918 private IPs. |
 | `AI_REVIEW_MODEL` | `deepseek-flash` | Exact model ID accepted by the endpoint. Ignored when `AI_REVIEW_MODELS` is set. |
 | `AI_REVIEW_MODELS` | unset | Comma-separated model IDs (max 5). Runs all models **in parallel** and emits a consensus report with `per_model`, `consensus`, and `unique_findings`. |
-| `AI_REVIEW_SKILLS` | `owasp` | Comma-separated packs (`owasp`, `secrets`, `asvs`, `controls`, `llm`, `diff`, `laravel`, `node`, `python`, `graphql`) or `auto` to detect language/framework and attach matching packs. Single `owasp` keeps the flat report shape. |
+| `AI_REVIEW_SKILLS` | `owasp` | Comma-separated packs (`owasp`, `secrets`, `asvs`, `controls`, `llm`, `aisvs`, `diff`, `laravel`, `node`, `python`, `graphql`) or `auto` to detect language/framework and attach matching packs. Single `owasp` keeps the flat report shape. |
 | `AI_REVIEW_CRITIC` | unset | Set `1`/`true` for a source-only second pass that tries to break weak findings (`critic` block in the report). Automatically uses the 2nd model in `AI_REVIEW_MODELS` for cross-model critique. |
 | `AI_REVIEW_CRITIC_MODEL` | unset | Optional explicit model ID for the critic pass (overrides the default 2nd-model cross-critic). |
 | `AI_REVIEW_ALLOW_PARTIAL` | unset | Set `1`/`true` in multi-model mode to return results from surviving models (with `failed_models`) instead of failing the whole run if one provider errors. |

@@ -62,6 +62,19 @@ pub const CATALOG: &[SkillPack] = &[
         body: include_str!("skills/llm.md"),
     },
     SkillPack {
+        id: "aisvs",
+        categories: &[
+            "AISVS-INPUT",
+            "AISVS-ACCESS",
+            "AISVS-OUTPUT",
+            "AISVS-RAG",
+            "AISVS-AGENT",
+            "AISVS-MCP",
+            "AISVS-SUPPLY",
+        ],
+        body: include_str!("skills/aisvs.md"),
+    },
+    SkillPack {
         id: "diff",
         categories: &["DIFF01", "DIFF02", "DIFF03", "DIFF04", "DIFF05"],
         body: include_str!("skills/diff.md"),

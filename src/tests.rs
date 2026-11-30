@@ -731,6 +731,11 @@ fn compose_prompt_includes_controls_and_critic_rules() {
     assert!(prompt.contains("Skill pack: controls"));
     let graphql = CATALOG.iter().find(|pack| pack.id == "graphql").unwrap();
     assert!(compose_prompt(&[graphql]).contains("GQL01"));
+    let aisvs = CATALOG.iter().find(|pack| pack.id == "aisvs").unwrap();
+    let aisvs_prompt = compose_prompt(&[aisvs]);
+    assert!(aisvs_prompt.contains("AISVS-INPUT"));
+    assert!(aisvs_prompt.contains("AISVS-MCP"));
+    assert!(aisvs_prompt.contains("OWASP AISVS"));
 }
 
 #[test]

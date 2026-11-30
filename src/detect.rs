@@ -236,11 +236,15 @@ fn recommend_skills(languages: &BTreeSet<String>, frameworks: &BTreeSet<String>)
         || languages.contains("go");
     if webby {
         push("controls");
-        push("asvs");
+        // Prefer AISVS over generic ASVS when an LLM/agent surface is present.
+        if !frameworks.contains("llm-app") {
+            push("asvs");
+        }
     }
 
     if frameworks.contains("llm-app") {
         push("llm");
+        push("aisvs");
     }
 
     // Keep prompt budgets bounded.
@@ -278,7 +282,9 @@ mod tests {
         assert!(profile.frameworks.contains(&"llm-app".into()));
         assert!(profile.recommended_skills.contains(&"node".into()));
         assert!(profile.recommended_skills.contains(&"llm".into()));
+        assert!(profile.recommended_skills.contains(&"aisvs".into()));
         assert!(profile.recommended_skills.contains(&"controls".into()));
+        assert!(!profile.recommended_skills.contains(&"asvs".into()));
     }
 
     #[test]

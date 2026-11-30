@@ -36,6 +36,7 @@ export AI_REVIEW_SKILLS='owasp,auto'
 | `asvs` | Compact ASVS 5.0-inspired authn/authz/session/validation/crypto pass | `ASVS-AUTH` … `ASVS-CRYPTO` |
 | `controls` | Defensive control-gap classes (object/function authz, binding, tenancy, cache keys, audit) | `CTL01` … `CTL12` |
 | `llm` | [OWASP LLM Top 10:2025](https://genai.owasp.org/llmtop10/) for agent/RAG/tool code | `LLM01:2025` … `LLM10:2025` |
+| `aisvs` | Compact [OWASP AISVS 1.01](https://github.com/OWASP/AISVS)-inspired pass for AI app source (input, access, output, RAG, agent, MCP, supply) | `AISVS-INPUT` … `AISVS-SUPPLY` |
 | `diff` | Change-focused controls for new/changed paths | `DIFF01` … `DIFF05` |
 | `laravel` | Laravel/Filament/Livewire mass-assignment, policies, Eloquent, Blade, tenancy | `LAR01` … `LAR08` |
 | `node` | Express/Nest/Next-style Node/TS web handler risks (incl. SSR cache / CSRF) | `NODE01` … `NODE08` |

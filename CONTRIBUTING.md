@@ -11,7 +11,7 @@ instructions that help bypass authorization on systems you do not own.
 
 | Area | What a useful contribution looks like |
 | --- | --- |
-| **More skill packs** | New language/framework packs under `src/skills/` (defensive checklists only), plus auto-detect hooks in `src/detect.rs` and a short note in [SKILLS.md](SKILLS.md) |
+| **More skill packs** | New language/framework packs under `src/skills/` (defensive checklists only), plus auto-detect hooks in `src/detect.rs` and a short note in [SKILLS.md](SKILLS.md). (AISVS pack shipped as `aisvs`; more stacks still welcome.) |
 | **Better critic logic** | Stronger second-pass rules in `src/skills/critic.md` / validation so weak or overstated findings are refuted without inventing new attack steps |
 | **Benchmarks** | Fixtures or runners against **known vulnerable** open codebases (e.g. intentional vuln apps), recorded in `fixtures/bench/` with expected categories — no live exploit scripts |
 | **Documentation** | Shorter try-paths, clearer triage guides, translations only where zh-HK (or other) output is missing/malformed |
