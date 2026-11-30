@@ -4,6 +4,9 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Good first issues](https://img.shields.io/github/issues/solutionforest/ai-security-review/good%20first%20issue)](https://github.com/solutionforest/ai-security-review/labels/good%20first%20issue)
 
+<img width="2560" height="1440" alt="image" src="https://github.com/user-attachments/assets/56bfcd42-2bf8-4fc3-bac7-63c1139d47cd" />
+
+
 > **Experimental** — Automated tests pass. Live model checks on a private
 > gateway are working for several providers. Treat findings as **advisory** and
 > verify them before acting. Licensed under [MIT](LICENSE).
