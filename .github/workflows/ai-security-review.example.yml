@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   review:
-    uses: solutionforest/ai-security-review/.github/workflows/review.yml@main
+    uses: solutionforest/ai-security-review/.github/workflows/review.yml@63116908c02cfe3a07970580ee0d740ef5bcb981 # pin for supply-chain immutability; bump intentionally
     with:
       # Use ["ubuntu-latest"] for public HTTPS APIs, or your self-hosted runner for a LAN gateway:
       runs_on: '["self-hosted", "linux", "ai-review"]'

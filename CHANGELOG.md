@@ -7,6 +7,10 @@ All notable changes to this project are documented in this file.
 ### Added
 - MIT `LICENSE`, `CONTRIBUTING.md`, and a top-of-README **Try in 5 minutes** Docker path with HTML report screenshot (`docs/images/html-report.png`).
 - Explicit help-wanted calls for skill packs, critic logic, benchmarks, docs, and model adapters.
+- Pinned overview issue [#12](https://github.com/solutionforest/ai-security-review/issues/12) linking good-first-issue workstreams.
+
+### Fixed
+- Pin reusable workflow examples to a full commit SHA (CodeQL `actions/unpinned-tag`).
 
 ### Changed
 - README now leads with a **Required: AI API key** section so local, Docker, and Actions setups all call out `AI_REVIEW_API_KEY` before any other steps.

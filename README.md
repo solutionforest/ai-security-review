@@ -109,9 +109,11 @@ We are actively looking for contributors. Highest-impact areas:
 | **Documentation** | Shorter paths, triage guides, clearer skill-pack docs |
 | **Alternative model adapters** | Request-shape / gateway quirks for more OpenAI-compatible providers |
 
-Start with a [`good first issue`](https://github.com/solutionforest/ai-security-review/labels/good%20first%20issue)
-or read [CONTRIBUTING.md](CONTRIBUTING.md). PRs that stay defensive and
-source-only are welcome.
+Start from the pinned overview
+[#12 Help wanted](https://github.com/solutionforest/ai-security-review/issues/12),
+a [`good first issue`](https://github.com/solutionforest/ai-security-review/labels/good%20first%20issue),
+or [CONTRIBUTING.md](CONTRIBUTING.md). PRs that stay defensive and source-only
+are welcome.
 
 ## How good is it today
 
@@ -472,7 +474,8 @@ permissions:
 
 jobs:
   review:
-    uses: solutionforest/ai-security-review/.github/workflows/review.yml@main
+    # Pin to a full commit SHA (CodeQL / supply-chain hardening). Bump intentionally.
+    uses: solutionforest/ai-security-review/.github/workflows/review.yml@63116908c02cfe3a07970580ee0d740ef5bcb981
     with:
       # Use ["ubuntu-latest"] for HTTPS APIs, or your self-hosted runner for a LAN gateway:
       runs_on: '["self-hosted", "linux", "ai-review"]'

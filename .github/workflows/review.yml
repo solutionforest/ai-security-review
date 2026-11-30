@@ -4,7 +4,7 @@
 # Caller example:
 #   jobs:
 #     security-review:
-#       uses: solutionforest/ai-security-review/.github/workflows/review.yml@main
+#       uses: solutionforest/ai-security-review/.github/workflows/review.yml@<full-commit-sha>
 #       with:
 #         models: deepseek-flash,deepseek-v4-pro
 #         skills: auto
