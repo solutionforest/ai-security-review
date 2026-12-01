@@ -316,7 +316,7 @@ Triage tip: start with `source_supported` + critic `sound`, then chase `needs_va
 ```sh
 cargo +1.100.0 build --locked --release --bin ai-security-review
 export AI_REVIEW_API_KEY='...'   # required — review will not start without this
-export AI_REVIEW_BASE_URL='http://172.16.1.162:7899/v1'   # or https provider
+export AI_REVIEW_BASE_URL='https://api.deepseek.com'   # or your OpenAI-compatible gateway
 export AI_REVIEW_SKILLS=auto
 export AI_REVIEW_CRITIC=1   # optional second pass that tries to break weak findings
 ./target/release/ai-security-review ../my-app "$COMMIT" path/to/File.php > review.json
@@ -445,7 +445,7 @@ review workflow where available, and use the group along with the
 | Setting | Default | Value |
 | --- | --- | --- |
 | `AI_REVIEW_API_KEY` | Required | Bearer token. The CLI also accepts `DEEPSEEK_API_KEY` as a legacy fallback. The workflow below uses the primary name. |
-| `AI_REVIEW_BASE_URL` | `https://api.deepseek.com` | Base URL, for example `https://llm.internal.example/v1` or `http://172.16.1.162:7899/v1`. The CLI appends `/chat/completions`. Use HTTPS, or HTTP on loopback / RFC1918 private IPs. |
+| `AI_REVIEW_BASE_URL` | `https://api.deepseek.com` | Base URL, for example `https://api.deepseek.com` or `https://llm.internal.example/v1`. The CLI appends `/chat/completions`. Use HTTPS, or HTTP only for loopback / private RFC1918 gateways on self-hosted runners (do not publish real LAN IPs in public docs). |
 | `AI_REVIEW_MODEL` | `deepseek-flash` | Exact model ID accepted by the endpoint. Ignored when `AI_REVIEW_MODELS` is set. |
 | `AI_REVIEW_MODELS` | unset | Comma-separated model IDs (max 5). Runs all models **in parallel** and emits a consensus report with `per_model`, `consensus`, and `unique_findings`. |
 | `AI_REVIEW_SKILLS` | `owasp` | Comma-separated packs (`owasp`, `secrets`, `asvs`, `controls`, `llm`, `aisvs`, `diff`, `laravel`, `node`, `python`, `graphql`) or `auto` to detect language/framework and attach matching packs. Single `owasp` keeps the flat report shape. |
@@ -571,7 +571,7 @@ Live local gateway check (fixture + optional consensus / skills):
 
 ```sh
 export AI_REVIEW_API_KEY='...'
-export AI_REVIEW_BASE_URL='http://172.16.1.162:7899/v1'
+export AI_REVIEW_BASE_URL='https://api.deepseek.com'   # or your private gateway URL locally
 python3 scripts/local-live-test.py \
   --models deepseek-flash,deepseek-v4-pro \
   --skills auto

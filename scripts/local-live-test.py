@@ -3,7 +3,7 @@
 
 Examples:
   export AI_REVIEW_API_KEY=sk-...
-  export AI_REVIEW_BASE_URL=http://172.16.1.162:7899/v1
+  export AI_REVIEW_BASE_URL=https://api.deepseek.com   # or your private gateway
   python3 scripts/local-live-test.py
 
   python3 scripts/local-live-test.py --models deepseek-flash,z-ai/glm-5.3-flash
@@ -51,7 +51,10 @@ def main() -> int:
         default=os.environ.get("AI_REVIEW_SKILLS", "owasp,secrets"),
         help="Comma-separated skill packs (default: owasp,secrets)",
     )
-    parser.add_argument("--base-url", default=os.environ.get("AI_REVIEW_BASE_URL", "http://172.16.1.162:7899/v1"))
+    parser.add_argument(
+        "--base-url",
+        default=os.environ.get("AI_REVIEW_BASE_URL", "https://api.deepseek.com"),
+    )
     parser.add_argument("--out-dir", type=Path, default=ROOT / "tmp-live-reports")
     args = parser.parse_args()
 

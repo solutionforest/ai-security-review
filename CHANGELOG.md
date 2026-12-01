@@ -15,6 +15,9 @@ All notable changes to this project are documented in this file.
 - `--auto-tree` CLI mode + workflow `scope: tree` for a risk-ranked whole-tree pass (still capped at 20 files / 64 KiB; not an unbounded full-repo scan).
 
 ### Fixed
+- Removed real private LAN gateway IPs from public docs/scripts; use HTTPS defaults or local-only env vars instead.
+
+### Fixed
 - Pin reusable workflow examples to a full commit SHA (CodeQL `actions/unpinned-tag`).
 
 ### Changed

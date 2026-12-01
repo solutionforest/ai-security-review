@@ -475,13 +475,13 @@ fn accepts_any_openai_compatible_host_and_model() {
 
     let private = provider(&[
         ("AI_REVIEW_API_KEY", "k"),
-        ("AI_REVIEW_BASE_URL", "http://172.16.1.162:7899/v1"),
+        ("AI_REVIEW_BASE_URL", "http://10.0.0.2:7899/v1"),
         ("AI_REVIEW_MODEL", "deepseek-flash"),
     ])
     .unwrap();
     assert_eq!(
         private.endpoint,
-        "http://172.16.1.162:7899/v1/chat/completions"
+        "http://10.0.0.2:7899/v1/chat/completions"
     );
     let body = private
         .body_with_shape(&BTreeMap::new(), RequestShape::SystemJson)
