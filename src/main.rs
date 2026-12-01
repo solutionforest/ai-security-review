@@ -7,7 +7,7 @@ mod skills;
 mod types;
 mod validate;
 
-use git::{collect_auto_diff, collect_source};
+use git::{collect_auto_diff, collect_auto_tree, collect_source};
 use html::build_html_report;
 use provider::{Provider, request_reviews_parallel, run_critic_pass};
 use report::{
@@ -24,6 +24,7 @@ use std::path::PathBuf;
 use types::{DEFAULT_BASE_URL, DEFAULT_MAX_TOKENS, DEFAULT_MODEL, DEFAULT_TIMEOUT_SECS, LineRange};
 
 const AUTO_DIFF_FLAG: &str = "--auto-diff";
+const AUTO_TREE_FLAG: &str = "--auto-tree";
 
 fn main() {
     match run() {
@@ -57,15 +58,16 @@ fn run() -> Result<i32, Box<dyn Error>> {
 fn run_review_command(args: &[String]) -> Result<i32, Box<dyn Error>> {
     let [repo, commit, rest @ ..] = args else {
         return Err(
-            "expected REPOSITORY COMMIT FILE [FILE ...] or --auto-diff BASE; see --help".into(),
+            "expected REPOSITORY COMMIT FILE [FILE ...] | --auto-diff BASE | --auto-tree; see --help"
+                .into(),
         );
     };
-    let (auto_base, paths) = parse_path_args(rest)?;
-    let used_auto_diff = auto_base.is_some();
-    let collected = if let Some(base) = auto_base {
-        collect_auto_diff(repo, commit, &base)?
-    } else {
-        collect_source(repo, commit, &paths)?
+    let selection = parse_path_args(rest)?;
+    let used_auto_diff = matches!(selection, PathSelection::AutoDiff(_));
+    let collected = match &selection {
+        PathSelection::AutoDiff(base) => collect_auto_diff(repo, commit, base)?,
+        PathSelection::AutoTree => collect_auto_tree(repo, commit)?,
+        PathSelection::Files(paths) => collect_source(repo, commit, paths)?,
     };
 
     let skill_raw = std::env::var("AI_REVIEW_SKILLS").ok();
@@ -369,6 +371,7 @@ fn print_help() {
     println!("Usage:");
     println!("  ai-security-review REPOSITORY COMMIT FILE [FILE ...]");
     println!("  ai-security-review REPOSITORY COMMIT --auto-diff BASE_COMMIT");
+    println!("  ai-security-review REPOSITORY COMMIT --auto-tree");
     println!(
         "  ai-security-review summary REPORT.json [--out FILE] [--sarif FILE] [--html FILE] [--github-output] [--step-summary] [--fail-on-actionable]"
     );
@@ -376,6 +379,7 @@ fn print_help() {
     println!("  ai-security-review html REPORT.json [--out FILE]");
     println!();
     println!("Sends selected source to an OpenAI-compatible chat completions API.");
+    println!("--auto-tree risk-ranks the whole tree (still capped at 20 files / 64 KiB).");
     println!("Set AI_REVIEW_API_KEY (or DEEPSEEK_API_KEY). Optional:");
     println!(
         "  AI_REVIEW_BASE_URL      (default {DEFAULT_BASE_URL}; http:// for loopback/RFC1918)"
@@ -405,7 +409,19 @@ fn print_help() {
     );
 }
 
-fn parse_path_args(rest: &[String]) -> Result<(Option<String>, Vec<String>), Box<dyn Error>> {
+enum PathSelection {
+    Files(Vec<String>),
+    AutoDiff(String),
+    AutoTree,
+}
+
+fn parse_path_args(rest: &[String]) -> Result<PathSelection, Box<dyn Error>> {
+    if rest.first().is_some_and(|arg| arg == AUTO_TREE_FLAG) {
+        if rest.len() != 1 {
+            return Err("--auto-tree cannot be combined with other path selectors".into());
+        }
+        return Ok(PathSelection::AutoTree);
+    }
     if rest
         .first()
         .is_some_and(|arg| arg == AUTO_DIFF_FLAG || arg.starts_with("--auto-diff="))
@@ -423,12 +439,20 @@ fn parse_path_args(rest: &[String]) -> Result<(Option<String>, Vec<String>), Box
         if rest[0] != AUTO_DIFF_FLAG && rest.len() != 1 {
             return Err("--auto-diff cannot be combined with explicit file paths".into());
         }
-        return Ok((Some(base), Vec::new()));
+        return Ok(PathSelection::AutoDiff(base));
     }
     if rest.is_empty() {
-        return Err("select between 1 and 20 source files, or pass --auto-diff BASE".into());
+        return Err(
+            "select between 1 and 20 source files, or pass --auto-diff BASE / --auto-tree".into(),
+        );
     }
-    Ok((None, rest.to_vec()))
+    if rest
+        .iter()
+        .any(|arg| arg == AUTO_TREE_FLAG || arg == AUTO_DIFF_FLAG)
+    {
+        return Err("do not mix explicit files with --auto-diff / --auto-tree".into());
+    }
+    Ok(PathSelection::Files(rest.to_vec()))
 }
 
 #[cfg(test)]

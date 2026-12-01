@@ -1,5 +1,7 @@
 use crate::detect::detect_stack;
-use crate::git::{collect_auto_diff, collect_source, git_read, parse_unified_diff_hunks};
+use crate::git::{
+    collect_auto_diff, collect_auto_tree, collect_source, git_read, parse_unified_diff_hunks,
+};
 use crate::html::build_html_report;
 use crate::provider::{Provider, request_shapes_to_try, select_critic_model};
 use crate::report::{
@@ -286,6 +288,47 @@ fn auto_diff_selects_changed_source_files_and_line_ranges() {
     assert!(collected.files.contains_key("src/util.rs"));
     assert!(!collected.files.contains_key("README.md"));
     assert!(!collected.changed_lines["src/auth.rs"].is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn auto_tree_risk_ranks_source_across_the_commit() {
+    let dir = std::env::temp_dir().join(format!("ai-review-tree-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let repo = dir.to_str().unwrap();
+    let git = |args: &[&str]| {
+        let status = Command::new("git")
+            .args([
+                "-C",
+                repo,
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+            ])
+            .args(args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?} failed");
+    };
+    git(&["init", "-q"]);
+    std::fs::write(dir.join("README.md"), "docs\n").unwrap();
+    std::fs::write(dir.join("src/util.rs"), "fn helper() {}\n").unwrap();
+    std::fs::write(dir.join("src/auth.rs"), "fn login() {}\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "tree"]);
+    let head = String::from_utf8(git_read(repo, &["rev-parse", "HEAD"], 65).unwrap())
+        .unwrap()
+        .trim()
+        .to_owned();
+    let collected = collect_auto_tree(repo, &head).unwrap();
+    assert!(collected.files.contains_key("src/auth.rs"));
+    assert!(collected.files.contains_key("src/util.rs"));
+    assert!(!collected.files.contains_key("README.md"));
+    assert!(collected.changed_lines.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

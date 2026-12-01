@@ -12,6 +12,7 @@ All notable changes to this project are documented in this file.
 - [SKILLS.md](SKILLS.md) **Source of truth** table plus per-pack `Source:` lines documenting upstream standards vs hand-maintained / cron-refreshed packs.
 - Expanded [AGENTS.md](AGENTS.md) for AI/human contributors: architecture map, zero-tool / no MCP-server boundary, skill provenance, GHCR/Actions pins, help-wanted links.
 - README **Future ideas (not started)** notes possible specialized critic/router models and held-out eval gyms (methodology only; stays zero-tool).
+- `--auto-tree` CLI mode + workflow `scope: tree` for a risk-ranked whole-tree pass (still capped at 20 files / 64 KiB; not an unbounded full-repo scan).
 
 ### Fixed
 - Pin reusable workflow examples to a full commit SHA (CodeQL `actions/unpinned-tag`).

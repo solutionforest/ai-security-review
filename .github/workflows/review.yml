@@ -69,9 +69,13 @@ on:
         type: string
         default: ""
       files:
-        description: Optional space-separated explicit repo-relative file paths (overrides --auto-diff)
+        description: Optional space-separated explicit repo-relative file paths (overrides scope)
         type: string
         default: ""
+      scope:
+        description: When files is empty — auto-diff (PR/HEAD~1) or tree (risk-ranked whole-tree within 20 files / 64 KiB)
+        type: string
+        default: auto-diff
       artifact_name:
         description: Uploaded artifact name containing review.json, summary.json, review.sarif, report.html
         type: string
@@ -188,6 +192,7 @@ jobs:
           AI_REVIEW_TIMEOUT_SECS: ${{ inputs.timeout_secs }}
           INPUT_IMAGE: ${{ inputs.image }}
           INPUT_FILES: ${{ inputs.files }}
+          INPUT_SCOPE: ${{ inputs.scope }}
           INPUT_BASE_REF: ${{ inputs.base_ref }}
           INPUT_DOCKER_NETWORK: ${{ inputs.docker_network }}
           INPUT_DOCKER_PLATFORM: ${{ inputs.docker_platform }}
@@ -208,11 +213,18 @@ jobs:
             # shellcheck disable=SC2206
             FILE_LIST=($INPUT_FILES)
             ARGS=(/work "$COMMIT" "${FILE_LIST[@]}")
+          elif [ "$INPUT_SCOPE" = "tree" ]; then
+            # Risk-ranked whole-tree pass (still capped at 20 files / 64 KiB — not unbounded).
+            ARGS=(/work "$COMMIT" --auto-tree)
           else
+            if [ -n "$INPUT_SCOPE" ] && [ "$INPUT_SCOPE" != "auto-diff" ]; then
+              echo "Unsupported scope='$INPUT_SCOPE' (use auto-diff or tree)" >&2
+              exit 1
+            fi
             BASE="${INPUT_BASE_REF:-$PR_BASE_SHA}"
             if [ -z "$BASE" ]; then
               if ! BASE="$(git rev-parse --verify HEAD~1 2>/dev/null)"; then
-                echo "No base commit found for --auto-diff; pass inputs.files or inputs.base_ref" >&2
+                echo "No base commit found for --auto-diff; pass inputs.files, inputs.base_ref, or scope=tree" >&2
                 exit 1
               fi
             else

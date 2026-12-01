@@ -6,8 +6,16 @@ name: AI Security Review
 on:
   workflow_dispatch:
     inputs:
+      scope:
+        description: When files blank — auto-diff or tree (risk-ranked whole-tree, still 20 files / 64 KiB)
+        required: false
+        default: auto-diff
+        type: choice
+        options:
+          - auto-diff
+          - tree
       files:
-        description: Optional space-separated files (blank = auto-diff vs HEAD~1)
+        description: Optional space-separated files (blank = use scope)
         required: false
         default: ""
   pull_request:
@@ -29,6 +37,7 @@ jobs:
       allow_partial: true
       docker_network: host
       files: ${{ inputs.files || '' }}
+      scope: ${{ inputs.scope || 'auto-diff' }}
     # `secrets: inherit` works for repo secrets, org secrets, AND environment secrets (`security-review`).
     secrets: inherit
 

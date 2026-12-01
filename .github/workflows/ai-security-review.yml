@@ -5,12 +5,20 @@ name: AI Security Review
 on:
   workflow_dispatch:
     inputs:
+      scope:
+        description: When files blank — auto-diff (changed files) or tree (risk-ranked whole-tree, still 20 files / 64 KiB)
+        required: false
+        default: auto-diff
+        type: choice
+        options:
+          - auto-diff
+          - tree
       files:
-        description: Optional space-separated files (blank = auto-diff vs HEAD~1 / PR base)
+        description: Optional space-separated files (blank = use scope)
         required: false
         default: ""
       runs_on:
-        description: 'Runner JSON array, e.g. ["ubuntu-latest"] or ["self-hosted","linux","ai-review"]'
+        description: 'Runner JSON array, e.g. ["ubuntu-latest"] or ["self-hosted","linux","ARM64"]'
         required: false
         default: '["ubuntu-latest"]'
       docker_network:
@@ -50,6 +58,7 @@ jobs:
       allow_partial: true
       docker_network: ${{ inputs.docker_network || '' }}
       files: ${{ inputs.files || '' }}
+      scope: ${{ inputs.scope || 'auto-diff' }}
     secrets: inherit
 
   triage:

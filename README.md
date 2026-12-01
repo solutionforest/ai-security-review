@@ -36,6 +36,10 @@ docker run --rm --user "$(id -u):$(id -g)" \
 open .review-out/report.html   # or xdg-open / start
 ```
 
+For a **risk-ranked whole-tree** pass (still capped at **20 files / 64 KiB**, not an
+unbounded full-repo dump), use `--auto-tree` instead of `--auto-diff …`, or set
+workflow input `scope: tree`.
+
 Offline preview of the HTML viewer (no API key): open
 [`docs/examples/mock-report.html`](docs/examples/mock-report.html).
 

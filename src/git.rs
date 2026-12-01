@@ -137,6 +137,59 @@ pub fn collect_auto_diff(
     })
 }
 
+/// Risk-ranked pass over the whole tree at `commit` (not a true unbounded full
+/// scan). Selects up to [`MAX_FILES`] source-like paths within [`MAX_SOURCE_BYTES`].
+pub fn collect_auto_tree(repo: &str, commit: &str) -> Result<CollectedSource, Box<dyn Error>> {
+    validate_commit_sha(commit)?;
+    if git_read(repo, &["cat-file", "-t", commit], 16)? != b"commit\n" {
+        return Err("the requested SHA must identify a commit".into());
+    }
+    let listing = git_read(
+        repo,
+        &["ls-tree", "-r", "--name-only", "-z", commit],
+        1024 * 1024,
+    )?;
+    let mut candidates: Vec<(i32, String)> = listing
+        .split(|&byte| byte == 0)
+        .filter(|bytes| !bytes.is_empty())
+        .filter_map(|bytes| String::from_utf8(bytes.to_vec()).ok())
+        .filter(|path| looks_like_source(path))
+        .map(|path| (risk_score(&path), path))
+        .collect();
+    candidates.sort_by(|left, right| right.0.cmp(&left.0).then(left.1.cmp(&right.1)));
+    if candidates.is_empty() {
+        return Err("--auto-tree found no reviewable source files at the commit".into());
+    }
+
+    let mut files = BTreeMap::new();
+    let mut remaining = MAX_SOURCE_BYTES;
+    for (_, path) in candidates {
+        if files.len() >= MAX_FILES {
+            break;
+        }
+        validate_path(&path)?;
+        let object = format!("{commit}:{path}");
+        let Ok(bytes) = git_read(repo, &["cat-file", "blob", &object], remaining) else {
+            continue;
+        };
+        if bytes.contains(&0) {
+            continue;
+        }
+        let Ok(text) = String::from_utf8(bytes) else {
+            continue;
+        };
+        remaining -= text.len();
+        files.insert(path, text);
+    }
+    if files.is_empty() {
+        return Err("--auto-tree could not fit any source under the 64 KiB input budget".into());
+    }
+    Ok(CollectedSource {
+        files,
+        changed_lines: BTreeMap::new(),
+    })
+}
+
 fn collect_changed_line_ranges(
     repo: &str,
     base: &str,
