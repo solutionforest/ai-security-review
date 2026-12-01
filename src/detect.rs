@@ -114,13 +114,15 @@ fn detect_framework_from_content(blob: &str, frameworks: &mut BTreeSet<String>) 
         "from 'express'",
         "from \"express\"",
         "require('express')",
+        "require(\"express\")",
         "@nestjs/",
         "next/server",
         "fastify",
         "createServer(",
-        "app.get(",
-        "app.post(",
-        "router.",
+        // Avoid bare app.get(/app.post( — FastAPI/Flask use the same shape.
+        "express()",
+        "router.get(",
+        "router.post(",
     ];
     if node_markers
         .iter()
@@ -194,61 +196,45 @@ fn recommend_skills(languages: &BTreeSet<String>, frameworks: &BTreeSet<String>)
         }
     };
 
+    // Core packs every web/source review should attempt.
     push("owasp");
     push("secrets");
 
+    // One primary framework pack — avoid stacking laravel + asvs + controls + llm
+    // (multi-skill coverage JSON gets too large and models fail validation).
+    // Prefer the pack that matches detected languages when markers collide.
     if frameworks.contains("laravel") {
         push("laravel");
-    } else if languages.contains("php") {
-        push("asvs");
-    }
-
-    if frameworks.contains("node")
-        || languages.contains("javascript")
-        || languages.contains("typescript")
+    } else if frameworks.contains("python") && languages.contains("python") {
+        push("python");
+    } else if frameworks.contains("node")
+        && (languages.contains("javascript") || languages.contains("typescript"))
     {
-        if frameworks.contains("node") {
-            push("node");
-        } else {
-            push("asvs");
-        }
-    }
-
-    if frameworks.contains("python") || languages.contains("python") {
-        if frameworks.contains("python") {
-            push("python");
-        } else {
-            push("asvs");
-        }
-    }
-
-    if frameworks.contains("graphql") {
+        push("node");
+    } else if frameworks.contains("python") {
+        push("python");
+    } else if frameworks.contains("node") {
+        push("node");
+    } else if frameworks.contains("graphql") {
         push("graphql");
-    }
-
-    let webby = languages.contains("php")
+    } else if frameworks.contains("llm-app") {
+        push("llm");
+    } else if languages.contains("php")
         || languages.contains("javascript")
         || languages.contains("typescript")
         || languages.contains("python")
         || languages.contains("java")
         || languages.contains("csharp")
         || languages.contains("ruby")
-        || languages.contains("go");
-    if webby {
-        push("controls");
-        // Prefer AISVS over generic ASVS when an LLM/agent surface is present.
-        if !frameworks.contains("llm-app") {
-            push("asvs");
-        }
+        || languages.contains("go")
+    {
+        push("asvs");
     }
 
-    if frameworks.contains("llm-app") {
-        push("llm");
-        push("aisvs");
-    }
-
-    // Keep prompt budgets bounded.
-    skills.truncate(6);
+    // Hard cap: each pack requires full category coverage in one model response.
+    // 3 packs (~20–30 coverage keys) is the reliable ceiling for current models.
+    // Pass more packs explicitly via AI_REVIEW_SKILLS when you need aisvs/controls/llm too.
+    skills.truncate(3);
     skills
 }
 
@@ -281,10 +267,43 @@ mod tests {
         assert!(profile.frameworks.contains(&"node".into()));
         assert!(profile.frameworks.contains(&"llm-app".into()));
         assert!(profile.recommended_skills.contains(&"node".into()));
-        assert!(profile.recommended_skills.contains(&"llm".into()));
-        assert!(profile.recommended_skills.contains(&"aisvs".into()));
-        assert!(profile.recommended_skills.contains(&"controls".into()));
+        // Auto caps at 3 packs so multi-skill coverage stays model-survivable.
+        assert_eq!(
+            profile.recommended_skills,
+            vec![
+                "owasp".to_string(),
+                "secrets".to_string(),
+                "node".to_string()
+            ]
+        );
         assert!(!profile.recommended_skills.contains(&"asvs".into()));
+        assert!(!profile.recommended_skills.contains(&"aisvs".into()));
+        assert!(!profile.recommended_skills.contains(&"controls".into()));
+    }
+
+    #[test]
+    fn laravel_plus_typescript_does_not_stack_asvs_controls_llm() {
+        let files = BTreeMap::from([
+            (
+                "app/Http/Controllers/Pay.php".into(),
+                "<?php\nnamespace App\\Http\\Controllers;\nuse Illuminate\\Http\\Request;\nclass Pay extends Controller {}\n".into(),
+            ),
+            (
+                "resources/js/chat.ts".into(),
+                "import OpenAI from 'openai';\nconst client = new OpenAI();\n".into(),
+            ),
+        ]);
+        let profile = detect_stack(&files);
+        assert!(profile.frameworks.contains(&"laravel".into()));
+        assert!(profile.frameworks.contains(&"llm-app".into()));
+        assert_eq!(
+            profile.recommended_skills,
+            vec![
+                "owasp".to_string(),
+                "secrets".to_string(),
+                "laravel".to_string()
+            ]
+        );
     }
 
     #[test]

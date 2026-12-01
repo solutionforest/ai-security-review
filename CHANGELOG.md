@@ -16,6 +16,7 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 - Removed real private LAN gateway IPs from public docs/scripts; use HTTPS defaults or local-only env vars instead.
+- Auto skill selection no longer stacks 6 packs (`owasp`+`secrets`+framework+`asvs`+`controls`+`llm`); cap is 3 so models can emit valid multi-skill coverage JSON on tree scans.
 
 ### Fixed
 - Pin reusable workflow examples to a full commit SHA (CodeQL `actions/unpinned-tag`).

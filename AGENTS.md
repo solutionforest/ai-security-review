@@ -88,9 +88,9 @@ commits. Live runs need `AI_REVIEW_API_KEY` (see README).
   control classes (`controls` via `scripts/update-skills.py` /
   [ai-web-arsenal](https://github.com/harshgounder/ai-web-arsenal)).
 - Packs are **compact adaptations**, not certified full audits of those standards.
-- Prefer `AI_REVIEW_SKILLS=auto` behavior that stays within the recommend cap
-  (see `detect.rs` truncate). LLM/agent surfaces should prefer `llm` + `aisvs`
-  over generic `asvs`.
+- Prefer `AI_REVIEW_SKILLS=auto` within the recommend cap of **3 packs**
+  (`detect.rs`). Pass `controls` / `aisvs` / extra packs explicitly when needed;
+  stacking too many packs makes multi-skill coverage JSON fail model validation.
 
 ## GitHub Actions / GHCR
 

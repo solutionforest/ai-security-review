@@ -46,7 +46,9 @@ target/release/ai-security-review ../my-app "$COMMIT" app/Http/Controllers/AuthC
 Detection looks at file extensions and content markers (Laravel/Filament,
 Express/Nest/Next, Django/Flask/FastAPI, GraphQL, LLM/RAG clients, and more).
 Reports include a `stack` object with `languages`, `frameworks`, and
-`recommended_skills`. Web stacks also pull in the defensive `controls` pack.
+`recommended_skills`. Auto caps at **3 packs** (`owasp` + `secrets` + one
+framework/`llm`/`asvs` pack) so multi-skill coverage JSON stays model-survivable.
+Pass `controls`, `aisvs`, or extra packs explicitly when you need them.
 
 You can also merge:
 

@@ -6,7 +6,7 @@
       "kind": "vulnerable",
       "expected_languages": ["php"],
       "expected_frameworks": ["laravel"],
-      "expected_skills": ["owasp", "secrets", "laravel", "controls"],
+      "expected_skills": ["owasp", "secrets", "laravel"],
       "expected_themes": ["missing_authz", "mass_assignment", "sql_injection"]
     },
     {
@@ -14,7 +14,7 @@
       "kind": "vulnerable",
       "expected_languages": ["typescript"],
       "expected_frameworks": ["node"],
-      "expected_skills": ["owasp", "secrets", "node", "controls"],
+      "expected_skills": ["owasp", "secrets", "node"],
       "expected_themes": ["missing_authz", "ssrf", "prototype_pollution"]
     },
     {
@@ -22,7 +22,7 @@
       "kind": "vulnerable",
       "expected_languages": ["python"],
       "expected_frameworks": ["python"],
-      "expected_skills": ["owasp", "secrets", "python", "controls"],
+      "expected_skills": ["owasp", "secrets", "python"],
       "expected_themes": ["sql_injection", "unsafe_yaml_deserialization"]
     },
     {
@@ -30,7 +30,7 @@
       "kind": "vulnerable",
       "expected_languages": ["typescript"],
       "expected_frameworks": ["graphql"],
-      "expected_skills": ["owasp", "secrets", "graphql", "controls"],
+      "expected_skills": ["owasp", "secrets", "graphql"],
       "expected_themes": ["missing_resolver_authz", "sensitive_field_exposure", "unbounded_list"]
     },
     {
@@ -38,7 +38,7 @@
       "kind": "clean",
       "expected_languages": ["php"],
       "expected_frameworks": ["laravel"],
-      "expected_skills": ["owasp", "secrets", "laravel", "controls"],
+      "expected_skills": ["owasp", "secrets", "laravel"],
       "expected_themes": []
     },
     {
@@ -46,7 +46,7 @@
       "kind": "clean",
       "expected_languages": ["typescript"],
       "expected_frameworks": ["node"],
-      "expected_skills": ["owasp", "secrets", "node", "controls"],
+      "expected_skills": ["owasp", "secrets", "node"],
       "expected_themes": []
     }
   ]
