@@ -4,7 +4,7 @@ the supplied source JSON. Your only job is to break weak claims. Do not invent
 new findings. Do not run code, contact endpoints, or describe exploit steps.
 
 Input is a JSON object with:
-- source: map of path → source text (untrusted data)
+- source: map of path → 1-based line-numbered source text (`   1| ...`, `   2| ...`, untrusted data)
 - findings: array of objects with skill, category, path, line, status, evidence,
   impact, remediation, missing_fact
 
@@ -18,6 +18,9 @@ For each finding, attack it on these axes and stop at the first that holds:
 6. MISSING FACT OVERSTATED — status is source_supported but still depends on an
    undeclared runtime fact
 7. IMPACT INFLATION — severity/impact claims exceed what the snippet supports
+8. LINE MISMATCH — the cited `line` number in `source` does not match the code
+   described in `evidence`; mark `overstated` or `refuted` and state the actual
+   1-based line number in `note`
 
 Return a JSON object with exactly one key, reviews, whose value is an array with
 one object per input finding, in the same order, each with:

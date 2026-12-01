@@ -1,9 +1,12 @@
 use crate::detect::detect_stack;
 use crate::git::{
-    collect_auto_diff, collect_auto_tree, collect_source, git_read, parse_unified_diff_hunks,
+    collect_auto_diff, collect_auto_tree, collect_source, git_read, looks_like_test_path,
+    parse_unified_diff_hunks,
 };
 use crate::html::build_html_report;
-use crate::provider::{Provider, request_shapes_to_try, select_critic_model};
+use crate::provider::{
+    Provider, format_numbered_files, request_shapes_to_try, select_critic_model,
+};
 use crate::report::{
     build_consensus, build_sarif, build_summary, build_unique_locations, reviews_from_entry,
 };
@@ -12,7 +15,7 @@ use crate::types::{
     CriticVerdict, DEFAULT_MAX_TOKENS, LineRange, MAX_SOURCE_BYTES, RequestShape, Review,
     SkillReviews,
 };
-use crate::validate::{parse_critic, parse_review};
+use crate::validate::{extract_json_object, parse_critic, parse_review};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -315,9 +318,21 @@ fn auto_tree_risk_ranks_source_across_the_commit() {
         assert!(status.success(), "git {args:?} failed");
     };
     git(&["init", "-q"]);
+    std::fs::create_dir_all(dir.join("e2e/tests")).unwrap();
+    std::fs::create_dir_all(dir.join("tests/Unit")).unwrap();
     std::fs::write(dir.join("README.md"), "docs\n").unwrap();
     std::fs::write(dir.join("src/util.rs"), "fn helper() {}\n").unwrap();
     std::fs::write(dir.join("src/auth.rs"), "fn login() {}\n").unwrap();
+    std::fs::write(
+        dir.join("e2e/tests/admin-login-payment.spec.ts"),
+        "test('login', () => {});\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("tests/Unit/AuthLoginTest.php"),
+        "<?php class AuthLoginTest {}\n",
+    )
+    .unwrap();
     git(&["add", "."]);
     git(&["commit", "-q", "-m", "tree"]);
     let head = String::from_utf8(git_read(repo, &["rev-parse", "HEAD"], 65).unwrap())
@@ -328,6 +343,12 @@ fn auto_tree_risk_ranks_source_across_the_commit() {
     assert!(collected.files.contains_key("src/auth.rs"));
     assert!(collected.files.contains_key("src/util.rs"));
     assert!(!collected.files.contains_key("README.md"));
+    assert!(
+        !collected
+            .files
+            .contains_key("e2e/tests/admin-login-payment.spec.ts")
+    );
+    assert!(!collected.files.contains_key("tests/Unit/AuthLoginTest.php"));
     assert!(collected.changed_lines.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -825,5 +846,96 @@ fn rejects_unsafe_base_urls() {
     ] {
         let result = provider(&[("AI_REVIEW_API_KEY", "k"), ("AI_REVIEW_BASE_URL", base)]);
         assert!(result.is_err(), "{base} should be rejected");
+    }
+}
+
+#[test]
+fn numbers_source_lines_for_reviewer_payloads() {
+    let files = BTreeMap::from([
+        ("a.rs".into(), "fn a() {}\nfn b() {}\n".into()),
+        ("empty.rs".into(), String::new()),
+    ]);
+    let numbered = format_numbered_files(&files);
+    assert_eq!(numbered["a.rs"], "   1| fn a() {}\n   2| fn b() {}");
+    assert_eq!(numbered["empty.rs"], "");
+
+    let prov = provider(&[("AI_REVIEW_API_KEY", "k")]).unwrap();
+    let body = prov
+        .body_with_shape(&files, RequestShape::SystemJson)
+        .unwrap();
+    let user = body["messages"][1]["content"].as_str().unwrap();
+    let decoded: BTreeMap<String, String> = serde_json::from_str(user).unwrap();
+    assert_eq!(decoded["a.rs"], "   1| fn a() {}\n   2| fn b() {}");
+}
+
+#[test]
+fn strips_markdown_json_fences_in_review_and_critic_parsers() {
+    let (review, files) = fixture();
+    let fenced_content = format!("```json\n{}\n```", serde_json::to_string(&review).unwrap());
+    assert_eq!(
+        extract_json_object(&fenced_content),
+        serde_json::to_string(&review).unwrap()
+    );
+    let body = serde_json::to_vec(&json!({
+        "choices": [{
+            "finish_reason": "stop",
+            "message": { "content": fenced_content }
+        }]
+    }))
+    .unwrap();
+    let parsed = parse_review(&body, &files, &[owasp_pack()]).unwrap();
+    assert!(matches!(parsed, SkillReviews::Single(_)));
+
+    let source = json!({ "fixtures/policy.txt": "   1| policy\n   2| identity" });
+    let expected = vec![json!({
+        "skill": "owasp",
+        "category": "A01:2025",
+        "path": "fixtures/policy.txt",
+        "line": 2,
+    })];
+    let critic_inner = json!({
+        "reviews": [{
+            "skill": "owasp",
+            "category": "A01:2025",
+            "path": "fixtures/policy.txt",
+            "line": 2,
+            "verdict": "overstated",
+            "severity_adjust": "lower",
+            "missing_evidence": null,
+            "note": "Line check verified."
+        }]
+    });
+    let critic_body = serde_json::to_vec(&json!({
+        "choices": [{
+            "finish_reason": "stop",
+            "message": { "content": format!("```\n{}\n```", serde_json::to_string(&critic_inner).unwrap()) }
+        }]
+    }))
+    .unwrap();
+    let parsed_critic = parse_critic(&critic_body, &expected, &source).unwrap();
+    assert_eq!(parsed_critic.len(), 1);
+    assert_eq!(parsed_critic[0].verdict, CriticVerdict::Overstated);
+}
+
+#[test]
+fn classifies_common_test_paths_across_ecosystems() {
+    for path in [
+        "e2e/tests/login.spec.ts",
+        "src/auth.test.tsx",
+        "tests/Feature/AuthTest.php",
+        "pkg/auth/handler_test.go",
+        "backend/test_auth.py",
+        "spec/requests/login_spec.rb",
+        "fixtures/bench/vuln_laravel.php",
+    ] {
+        assert!(looks_like_test_path(path), "{path} should count as test");
+    }
+    for path in [
+        "src/auth/login.ts",
+        "app/Http/Controllers/AuthController.php",
+        "internal/auth/handler.go",
+        "app/api/attestation.py",
+    ] {
+        assert!(!looks_like_test_path(path), "{path} should stay production");
     }
 }

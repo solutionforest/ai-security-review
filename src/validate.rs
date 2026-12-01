@@ -35,7 +35,8 @@ pub fn parse_review(
         )
         .into());
     }
-    let value: serde_json::Value = serde_json::from_str(content).map_err(|_| {
+    let json_text = extract_json_object(content);
+    let value: serde_json::Value = serde_json::from_str(json_text).map_err(|_| {
         format!(
             "invalid or truncated review JSON (finish_reason={})",
             choice.finish_reason
@@ -159,7 +160,8 @@ pub fn parse_critic(
         )
         .into());
     }
-    let parsed: CriticResponse = serde_json::from_str(content).map_err(|_| {
+    let json_text = extract_json_object(content);
+    let parsed: CriticResponse = serde_json::from_str(json_text).map_err(|_| {
         format!(
             "invalid or truncated critic JSON (finish_reason={})",
             choice.finish_reason
@@ -167,6 +169,22 @@ pub fn parse_critic(
     })?;
     validate_critic(&parsed.reviews, expected, source)?;
     Ok(parsed.reviews)
+}
+
+/// Trim whitespace and unwrap a single outer markdown code fence (e.g. ```json ... ```).
+pub fn extract_json_object(content: &str) -> &str {
+    let trimmed = content.trim();
+    let Some(rest) = trimmed.strip_prefix("```") else {
+        return trimmed;
+    };
+    let Some(first_newline) = rest.find('\n') else {
+        return trimmed;
+    };
+    let body = &rest[first_newline + 1..];
+    let Some(inner) = body.trim_end().strip_suffix("```") else {
+        return trimmed;
+    };
+    inner.trim()
 }
 
 pub fn validate_critic(

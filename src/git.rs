@@ -153,7 +153,7 @@ pub fn collect_auto_tree(repo: &str, commit: &str) -> Result<CollectedSource, Bo
         .split(|&byte| byte == 0)
         .filter(|bytes| !bytes.is_empty())
         .filter_map(|bytes| String::from_utf8(bytes.to_vec()).ok())
-        .filter(|path| looks_like_source(path))
+        .filter(|path| looks_like_source(path) && !looks_like_test_path(path))
         .map(|path| (risk_score(&path), path))
         .collect();
     candidates.sort_by(|left, right| right.0.cmp(&left.0).then(left.1.cmp(&right.1)));
@@ -295,6 +295,40 @@ pub fn looks_like_source(path: &str) -> bool {
         && !lower.contains("/vendor/")
         && !lower.contains("/node_modules/")
         && !lower.contains("/target/")
+}
+
+pub fn looks_like_test_path(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    let segments: Vec<&str> = lower.split('/').collect();
+    if segments.iter().any(|seg| {
+        matches!(
+            *seg,
+            "e2e"
+                | "tests"
+                | "test"
+                | "spec"
+                | "specs"
+                | "__tests__"
+                | "__mocks__"
+                | "fixtures"
+                | "testdata"
+        )
+    }) {
+        return true;
+    }
+    let file = segments.last().copied().unwrap_or("");
+    file.contains(".spec.")
+        || file.contains(".test.")
+        || file.ends_with("test.php")
+        || file.ends_with("test.java")
+        || file.ends_with("test.kt")
+        || file.ends_with("tests.cs")
+        || file.ends_with("test.cs")
+        || file.ends_with("_test.go")
+        || file.ends_with("_test.py")
+        || file.ends_with("_test.rs")
+        || file.ends_with("_spec.rb")
+        || file.starts_with("test_")
 }
 
 fn risk_score(path: &str) -> i32 {

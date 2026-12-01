@@ -17,6 +17,10 @@ All notable changes to this project are documented in this file.
 ### Fixed
 - Removed real private LAN gateway IPs from public docs/scripts; use HTTPS defaults or local-only env vars instead.
 - Auto skill selection no longer stacks 6 packs (`owasp`+`secrets`+framework+`asvs`+`controls`+`llm`); cap is 3 so models can emit valid multi-skill coverage JSON on tree scans.
+- Numbered source payloads (`   1| ...`) sent to both reviewer and critic plus a critic `LINE MISMATCH` axis to prevent off-by-N line-number drift in findings.
+- `--auto-tree` skips common test/spec/e2e/fixture paths across ecosystems so the 20-file budget stays on production code.
+- Multi-skill runs now execute one flat single-skill completion per pack and assemble `skills` client-side, improving JSON/coverage reliability across smaller models while keeping the output schema unchanged.
+- Review and critic parsers unwrap outer markdown code fences (```` ```json ... ``` ````) so `system_plain` fallback succeeds cleanly.
 
 ### Fixed
 - Pin reusable workflow examples to a full commit SHA (CodeQL `actions/unpinned-tag`).

@@ -22,6 +22,7 @@ pub struct Provider {
     pub model: String,
     pub models: Vec<String>,
     pub skills: Vec<&'static SkillPack>,
+    pub changed_lines: BTreeMap<String, Vec<LineRange>>,
     pub prompt: String,
     pub max_tokens: u32,
     pub timeout: Duration,
@@ -83,6 +84,7 @@ impl Provider {
             models,
             prompt: compose_prompt(&skills),
             skills,
+            changed_lines: BTreeMap::new(),
             max_tokens,
             timeout: Duration::from_secs(timeout_secs),
             forced_request_shape,
@@ -99,6 +101,7 @@ impl Provider {
     ) {
         self.prompt = compose_prompt_with_diff(&skills, changed_lines);
         self.skills = skills;
+        self.changed_lines = changed_lines.clone();
     }
 
     pub fn disable_thinking(&self) -> bool {
@@ -110,7 +113,8 @@ impl Provider {
         files: &BTreeMap<String, String>,
         shape: RequestShape,
     ) -> Result<serde_json::Value, Box<dyn Error>> {
-        self.body_with_prompt(&self.prompt, &serde_json::to_value(files)?, shape)
+        let numbered = format_numbered_files(files);
+        self.body_with_prompt(&self.prompt, &serde_json::to_value(numbered)?, shape)
     }
 
     pub fn body_with_prompt(
@@ -249,6 +253,21 @@ pub fn request_reviews_parallel(
     Ok(ParallelReviews { succeeded, failed })
 }
 
+pub fn format_numbered_files(files: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    files
+        .iter()
+        .map(|(path, source)| {
+            let numbered = source
+                .lines()
+                .enumerate()
+                .map(|(index, line)| format!("{:>4}| {line}", index + 1))
+                .collect::<Vec<_>>()
+                .join("\n");
+            (path.clone(), numbered)
+        })
+        .collect()
+}
+
 pub fn request_review(
     provider: &Provider,
     files: &BTreeMap<String, String>,
@@ -257,15 +276,49 @@ pub fn request_review(
         .timeout(provider.timeout)
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
+    if provider.skills.len() == 1 {
+        return request_single_skill_review(&client, provider, provider.skills[0], files);
+    }
+
+    // Run one flat single-skill completion per pack so models do not have to emit
+    // large nested multi-skill coverage maps in a single JSON response.
+    let mut combined = BTreeMap::new();
+    let mut accepted_shape = RequestShape::SystemJson;
+    for (idx, pack) in provider.skills.iter().enumerate() {
+        let mut single = provider.clone();
+        single.set_skills_with_diff(vec![*pack], &provider.changed_lines);
+        let outcome = request_single_skill_review(&client, &single, pack, files)
+            .map_err(|error| format!("skill '{}': {error}", pack.id))?;
+        if idx == 0 || outcome.request_shape != RequestShape::SystemJson {
+            accepted_shape = outcome.request_shape;
+        }
+        let SkillReviews::Single(review) = outcome.reviews else {
+            return Err(format!("expected single-skill review for '{}'", pack.id).into());
+        };
+        combined.insert(pack.id.to_owned(), review);
+    }
+    Ok(ReviewOutcome {
+        reviews: SkillReviews::Multi(combined),
+        request_shape: accepted_shape,
+    })
+}
+
+fn request_single_skill_review(
+    client: &Client,
+    provider: &Provider,
+    pack: &'static SkillPack,
+    files: &BTreeMap<String, String>,
+) -> Result<ReviewOutcome, Box<dyn Error>> {
     let shapes = request_shapes_to_try(provider.forced_request_shape);
     let mut errors = Vec::new();
     for shape in shapes {
-        match request_review_with_shape(&client, provider, files, shape) {
+        match request_review_with_shape(client, provider, pack, files, shape) {
             Ok(reviews) => {
                 if shape != RequestShape::SystemJson {
                     eprintln!(
-                        "Reviewer note: model {} accepted request_shape={}",
+                        "Reviewer note: model {} skill {} accepted request_shape={}",
                         provider.model,
+                        pack.id,
                         shape.as_str()
                     );
                 }
@@ -294,11 +347,12 @@ pub fn request_review(
 fn request_review_with_shape(
     client: &Client,
     provider: &Provider,
+    pack: &'static SkillPack,
     files: &BTreeMap<String, String>,
     shape: RequestShape,
 ) -> Result<SkillReviews, Box<dyn Error>> {
     let body = post_completion(client, provider, &provider.body_with_shape(files, shape)?)?;
-    parse_review(&body, files, &provider.skills)
+    parse_review(&body, files, &[pack])
 }
 
 pub fn run_critic_pass(
@@ -326,7 +380,7 @@ pub fn run_critic_pass(
     critic_provider.model = critic_model.clone();
 
     let payload = json!({
-        "source": files,
+        "source": format_numbered_files(files),
         "findings": findings,
     });
     let client = Client::builder()

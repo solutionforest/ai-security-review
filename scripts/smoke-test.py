@@ -74,6 +74,9 @@ class MockModelAPI(BaseHTTPRequestHandler):
         # Handle critic second-pass requests.
         if "You are a skeptical source-only critic." in prompt:
             payload = json.loads(body["messages"][1]["content"])
+            if "   1| " not in payload["source"][FIXTURE]:
+                self.send_error(400, "Critic source payload missing 1-based line numbers")
+                return
             reviews = [
                 {
                     "skill": item["skill"],
@@ -90,59 +93,48 @@ class MockModelAPI(BaseHTTPRequestHandler):
             self._send_json({"reviews": reviews}, "stop")
             return
 
+        source_map = json.loads(body["messages"][1]["content"])
         if (
-            "OWASP Web Application Top 10:2025" not in prompt
-            or "Identify the trust boundary" not in prompt
+            "Identify the trust boundary" not in prompt
             or "Use needs_validation when a specific missing fact" not in prompt
             or "Prefer this over not_applicable when unsure" not in prompt
-            or list(json.loads(body["messages"][1]["content"])) != [FIXTURE]
+            or list(source_map) != [FIXTURE]
+            or "   1| " not in source_map[FIXTURE]
         ):
             self.send_error(400, "Unexpected synthetic review prompt or payload")
             return
 
-        multi_skills = "Selected skill packs: owasp, secrets" in prompt
-        if multi_skills and "Skill pack: secrets" not in prompt:
-            self.send_error(400, "Missing secrets skill pack text")
-            return
-
-        if multi_skills:
-            report = {
-                "skills": {
-                    "owasp": owasp_report(
-                        findings=[{
-                            "category": "A01:2025",
-                            "path": FIXTURE,
-                            "line": 2,
-                            "status": "needs_validation",
-                            "evidence": "Synthetic multi-skill finding.",
-                            "impact": "Authorization may depend on unreviewed identity checks.",
-                            "remediation": "Confirm the session control before shipping.",
-                            "missing_fact": "Whether the session is authenticated server-side.",
-                        }] if model == SECOND_MODEL else [],
-                        a02="insufficient_evidence" if model == SECOND_MODEL else "reviewed",
-                    ),
-                    "secrets": secrets_report(),
-                }
-            }
-            finish_reason = "length" if model == SECOND_MODEL else "stop"
-        elif model == SECOND_MODEL:
-            report = owasp_report(
-                findings=[{
-                    "category": "A01:2025",
-                    "path": FIXTURE,
-                    "line": 2,
-                    "status": "needs_validation",
-                    "evidence": "Synthetic second-model finding.",
-                    "impact": "Authorization may depend on unreviewed identity checks.",
-                    "remediation": "Confirm the session control before shipping.",
-                    "missing_fact": "Whether the session is authenticated server-side.",
-                }],
-                a02="insufficient_evidence",
-            )
-            finish_reason = "length"
-        else:
-            report = owasp_report()
+        if "Selected skill packs: secrets" in prompt:
+            if "Skill pack: secrets" not in prompt:
+                self.send_error(400, "Missing secrets skill pack text")
+                return
+            report = secrets_report()
             finish_reason = "stop"
+        elif "Selected skill packs: owasp" in prompt:
+            if "OWASP Web Application Top 10:2025" not in prompt:
+                self.send_error(400, "Missing OWASP skill pack text")
+                return
+            if model == SECOND_MODEL:
+                report = owasp_report(
+                    findings=[{
+                        "category": "A01:2025",
+                        "path": FIXTURE,
+                        "line": 2,
+                        "status": "needs_validation",
+                        "evidence": "Synthetic second-model finding.",
+                        "impact": "Authorization may depend on unreviewed identity checks.",
+                        "remediation": "Confirm the session control before shipping.",
+                        "missing_fact": "Whether the session is authenticated server-side.",
+                    }],
+                    a02="insufficient_evidence",
+                )
+                finish_reason = "length"
+            else:
+                report = owasp_report()
+                finish_reason = "stop"
+        else:
+            self.send_error(400, "Expected single-skill request per pack")
+            return
 
         self._send_json(report, finish_reason)
 
