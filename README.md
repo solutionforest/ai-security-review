@@ -340,6 +340,7 @@ requests and pushes to `main`. After the tests pass on `main` (or `v*` tags),
 Actions builds and smoke-tests a Linux Docker image and pushes it to GHCR:
 
 - `ghcr.io/solutionforest/ai-security-review:latest` (latest tested `main`)
+- `ghcr.io/solutionforest/ai-security-review:v0.2.0` (semver release — prefer for consumers)
 - `ghcr.io/solutionforest/ai-security-review:<commit-sha>` (immutable pin)
 
 **Zero-setup Docker run on any local Git repo** (no Rust install needed):
@@ -528,7 +529,7 @@ jobs:
           cat reports/summary.json
 ```
 
-Pin to an immutable image tag with `image: ghcr.io/solutionforest/ai-security-review:<commit-sha>` if required by change control.
+Prefer a semver image tag (`image: ghcr.io/solutionforest/ai-security-review:v0.2.0`) or an immutable `<commit-sha>` pin for change control. See [CHANGELOG.md](CHANGELOG.md).
 
 ### What later jobs get
 
