@@ -479,10 +479,7 @@ fn accepts_any_openai_compatible_host_and_model() {
         ("AI_REVIEW_MODEL", "deepseek-flash"),
     ])
     .unwrap();
-    assert_eq!(
-        private.endpoint,
-        "http://10.0.0.2:7899/v1/chat/completions"
-    );
+    assert_eq!(private.endpoint, "http://10.0.0.2:7899/v1/chat/completions");
     let body = private
         .body_with_shape(&BTreeMap::new(), RequestShape::SystemJson)
         .unwrap();
