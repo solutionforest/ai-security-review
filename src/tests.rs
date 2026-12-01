@@ -797,6 +797,30 @@ fn compose_prompt_includes_controls_and_critic_rules() {
     assert!(aisvs_prompt.contains("AISVS-INPUT"));
     assert!(aisvs_prompt.contains("AISVS-MCP"));
     assert!(aisvs_prompt.contains("OWASP AISVS"));
+    assert!(aisvs_prompt.contains("deny-by-default"));
+    assert!(aisvs_prompt.contains("human-in-the-loop"));
+    let llm = CATALOG.iter().find(|pack| pack.id == "llm").unwrap();
+    let llm_prompt = compose_prompt(&[llm]);
+    assert!(llm_prompt.contains("LLM06:2025"));
+    assert!(llm_prompt.contains("auto-approve"));
+}
+
+#[test]
+fn mcp_agent_fixture_detects_llm_app_stack() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let source = std::fs::read_to_string(root.join("fixtures/bench/vuln_mcp_agent.ts")).unwrap();
+    let files = BTreeMap::from([("fixtures/bench/vuln_mcp_agent.ts".into(), source)]);
+    let stack = detect_stack(&files);
+    assert!(stack.frameworks.contains(&"llm-app".into()));
+    // No Express/Nest markers → framework pack is llm (aisvs stays explicit).
+    assert_eq!(
+        stack.recommended_skills,
+        vec![
+            "owasp".to_string(),
+            "secrets".to_string(),
+            "llm".to_string()
+        ]
+    );
 }
 
 #[test]

@@ -81,12 +81,15 @@ source review. Keep a deterministic SAST baseline next to it:
 | --- | --- | --- | --- |
 | **CodeQL** | Official GitHub SAST (rules / dataflow) | No | [`.github/workflows/codeql.yml`](.github/workflows/codeql.yml) — Rust + Actions |
 | **AI Security Review** | LLM reads selected commit source → JSON report | **Yes** | [`.github/workflows/ai-security-review.yml`](.github/workflows/ai-security-review.yml) |
+| **Runtime agentic detections** | Sigma / KQL / Suricata / Zeek / IOCs for agentic *attack frameworks* in logs and traffic | No | Separate — e.g. [ThreatDefence/agentic-attack-detections](https://github.com/ThreatDefence/agentic-attack-detections/) |
 | External host scan (e.g. [scanhost / Pentra](https://github.com/solutionforest/scanhost)) | Nmap / ZAP / Nuclei against URL/IP | No | Separate product — not source review |
 | Humans | Verify findings before shipping fixes | — | Always required |
 
 CodeQL findings appear under the repo **Security → Code scanning** tab. AI review
-artifacts (`review.json` / `report.html`) are separate workflow uploads. Use both;
-do not treat either as a full pen-test or a substitute for owning the fix.
+artifacts (`review.json` / `report.html`) are separate workflow uploads. This
+tool finds weak agent/MCP controls in *source*; runtime packs like ThreatDefence
+detect agentic attack frameworks *after deploy*. Use both with humans; do not
+treat either as a full pen-test or a substitute for owning the fix.
 
 ## Why use this
 
@@ -340,7 +343,7 @@ requests and pushes to `main`. After the tests pass on `main` (or `v*` tags),
 Actions builds and smoke-tests a Linux Docker image and pushes it to GHCR:
 
 - `ghcr.io/solutionforest/ai-security-review:latest` (latest tested `main`)
-- `ghcr.io/solutionforest/ai-security-review:v0.2.0` (semver release — prefer for consumers)
+- `ghcr.io/solutionforest/ai-security-review:v0.3.0` (semver release — prefer for consumers)
 - `ghcr.io/solutionforest/ai-security-review:<commit-sha>` (immutable pin)
 
 **Zero-setup Docker run on any local Git repo** (no Rust install needed):
@@ -529,7 +532,7 @@ jobs:
           cat reports/summary.json
 ```
 
-Prefer a semver image tag (`image: ghcr.io/solutionforest/ai-security-review:v0.2.0`) or an immutable `<commit-sha>` pin for change control. See [CHANGELOG.md](CHANGELOG.md).
+Prefer a semver image tag (`image: ghcr.io/solutionforest/ai-security-review:v0.3.0`) or an immutable `<commit-sha>` pin for change control. See [CHANGELOG.md](CHANGELOG.md).
 
 ### What later jobs get
 

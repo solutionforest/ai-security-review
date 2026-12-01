@@ -27,7 +27,10 @@ scope.
 | `common` / `critic` | Project triage rules (zero-tool, evidence-bound) | Hand-maintained [`src/skills/common.md`](src/skills/common.md), [`src/skills/critic.md`](src/skills/critic.md) |
 
 Upstream refresh notes written for humans (not injected into the model by
-default): [`src/skills/upstream-stack-hints.md`](src/skills/upstream-stack-hints.md).
+default):
+
+- [`src/skills/upstream-stack-hints.md`](src/skills/upstream-stack-hints.md) — web stack detect/pitfall hints
+- [`src/skills/upstream-agentic-behaviors.md`](src/skills/upstream-agentic-behaviors.md) — runtime agentic detections (ThreatDefence) as a complementary layer; themes adapted into `aisvs` / `llm` only
 
 When category IDs or wording drift from upstream, **update the skill file and
 this table** in the same PR. Do not silently invent new category namespaces.

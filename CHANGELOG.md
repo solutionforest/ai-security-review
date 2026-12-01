@@ -7,6 +7,19 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-01
+
+GHCR: `ghcr.io/solutionforest/ai-security-review:v0.3.0` (also `:<full-sha>` and `:latest`).
+
+### Added
+- [`src/skills/upstream-agentic-behaviors.md`](src/skills/upstream-agentic-behaviors.md) documenting [ThreatDefence/agentic-attack-detections](https://github.com/ThreatDefence/agentic-attack-detections/) as a complementary **runtime** layer (do not import rules/IOCs).
+- Bench fixture `fixtures/bench/vuln_mcp_agent.ts` for MCP/agent + `llm-app` stack detection.
+- README pairing row for runtime agentic detections alongside CodeQL / AI review.
+
+### Changed
+- `aisvs` skill text: deeper `AISVS-AGENT` / `AISVS-MCP` / `AISVS-ACCESS` / `AISVS-OUTPUT` guidance (allowlists, HITL, auto-approve, broad MCP tool servers, model API egress, OOB URL sinks) without new category IDs.
+- `llm` skill text: `LLM05` / `LLM06` notes for model-driven fetch and unbounded tool/shell agency.
+
 ## [0.2.0] - 2026-12-01
 
 GHCR: `ghcr.io/solutionforest/ai-security-review:v0.2.0` (also `:<full-sha>` and `:latest`).
@@ -57,6 +70,7 @@ Initial public CLI and workflow surface (previously noted as “v2” / same-day
 - Modular crate layout (`types`, `git`, `provider`, `validate`, `report`, `skills`, `detect`).
 - Partial-failure tolerance via `AI_REVIEW_ALLOW_PARTIAL`.
 
-[Unreleased]: https://github.com/solutionforest/ai-security-review/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/solutionforest/ai-security-review/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/solutionforest/ai-security-review/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/solutionforest/ai-security-review/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/solutionforest/ai-security-review/releases/tag/v0.1.0

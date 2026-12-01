@@ -7,8 +7,10 @@ OWASP Top 10 for LLM Applications (2025). Use only these category IDs.
 - LLM02:2025 — Sensitive Information Disclosure
 - LLM03:2025 — Supply Chain
 - LLM04:2025 — Data and Model Poisoning
-- LLM05:2025 — Improper Output Handling
-- LLM06:2025 — Excessive Agency
+- LLM05:2025 — Improper Output Handling (including model-driven URL fetch /
+  redirect / webhook actions without destination allowlists)
+- LLM06:2025 — Excessive Agency (unbounded tool/shell spawn, auto-approve or
+  bypass modes, missing human-in-the-loop before high-impact tools)
 - LLM07:2025 — System Prompt Leakage
 - LLM08:2025 — Vector and Embedding Weaknesses
 - LLM09:2025 — Misinformation

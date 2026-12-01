@@ -48,6 +48,14 @@
       "expected_frameworks": ["node"],
       "expected_skills": ["owasp", "secrets", "node"],
       "expected_themes": []
+    },
+    {
+      "path": "fixtures/bench/vuln_mcp_agent.ts",
+      "kind": "vulnerable",
+      "expected_languages": ["typescript"],
+      "expected_frameworks": ["llm-app"],
+      "expected_skills": ["owasp", "secrets", "llm"],
+      "expected_themes": ["excessive_agency", "unbounded_mcp_tools", "auto_approve"]
     }
   ]
 }

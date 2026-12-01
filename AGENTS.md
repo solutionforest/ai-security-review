@@ -5,7 +5,10 @@ Guidance for humans and AI assistants changing **this** repository.
 This repo is a **zero-tool**, source-only advisory Rust CLI: it reads committed
 files at an exact Git SHA, calls an OpenAI-compatible chat API, and validates a
 JSON (and optional HTML/SARIF) report. Findings are **advisory** — not a
-replacement for CodeQL/Semgrep, host scanners, or human ownership of fixes.
+replacement for CodeQL/Semgrep, host scanners, runtime agentic detections
+(e.g. ThreatDefence Sigma/KQL/Zeek), or human ownership of fixes. Runtime SIEM
+rules and IOCs stay out of this CLI; see
+[`src/skills/upstream-agentic-behaviors.md`](src/skills/upstream-agentic-behaviors.md).
 
 Start here:
 
