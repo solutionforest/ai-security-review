@@ -118,6 +118,24 @@ a [`good first issue`](https://github.com/solutionforest/ai-security-review/labe
 or [CONTRIBUTING.md](CONTRIBUTING.md). PRs that stay defensive and source-only
 are welcome.
 
+## Future ideas (not started)
+
+Possible later directions — **not** on the current roadmap, and must stay inside
+the zero-tool / source-only boundary:
+
+| Idea | Why it might help | Explicitly out of scope |
+| --- | --- | --- |
+| **Specialized small critic / router** | Fine-tune or distill a cheap model for “is this finding weak?” / route hard cases to a larger model (lower cost, faster CI) | Giving the reviewer shell, browser, MCP tools, or live probing |
+| **Held-out security eval gym** | Fixed vulnerable fixtures + graders so model upgrades are measurable (extends `fixtures/bench/`) | Training on private company source; exploit PoCs |
+| **Style / voice LoRAs** | Interesting for product copy elsewhere | Not applicable to this CLI’s security JSON contract |
+
+Inspiration for the first two rows includes public experiments with small
+specialized LoRAs + local graders (for example
+[Jacob Posel’s tweet-model write-up](https://x.com/jacob_posel/status/2127470258923712881))
+— useful as a **methodology** hint (cheap specialized model + eval gate), not as
+something to paste into this product. Prefer opening an issue before any
+fine-tune / training work.
+
 ## How good is it today
 
 On an intentional vulnerable PHP sample (`SQL injection`, missing authz,
